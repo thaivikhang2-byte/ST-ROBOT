@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="../src/assets/css/components.css?v=guided-learning-v15">
   <link rel="stylesheet" href="../src/vendor/katex/katex.min.css?v=ai-render-v14">
   <link rel="stylesheet" href="../src/assets/css/ai-message.css?v=ai-render-v14">
-  <link rel="stylesheet" href="../src/assets/css/pages/selfstudy.css?v=lab-embed-v3">
+  <link rel="stylesheet" href="../src/assets/css/pages/selfstudy.css?v=lab-paths-v1">
   <link rel="stylesheet" href="../src/assets/css/floating-tutor.css?v=workspace-v16">
   <link rel="stylesheet" href="../src/assets/css/tutor-attachments.css?v=screen-region-v2">
   <link rel="stylesheet" href="../src/modules/learning/learning-theory.css?v=workspace-v16">
@@ -69,10 +69,11 @@
         <div id="labView" hidden>
           <div class="platform-intro"><h2>Thực hành bài học</h2><p class="small">Chọn công cụ bên dưới. Hướng dẫn, mã mẫu và cách lưu bài sẽ đổi theo công cụ bạn chọn.</p></div>
           <div id="labButtons" class="toolbar platform-selector" role="group" aria-label="Nền tảng thực hành cho khóa học"></div>
+          <section id="labLearningPath" class="ws-card glass-panel" aria-label="Năm bài thực hành từ dễ đến khó"></section>
           <nav class="practice-roadmap" aria-label="Các bước thực hành"><button type="button" onclick="focusPracticePart('practiceMission')"><span>1</span> Hướng dẫn</button><button type="button" onclick="focusPracticePart(frameKey==='local'?'localLab':'frameHost')"><span>2</span> Chạy thử</button><button type="button" onclick="focusPracticePart('labWorkspace')"><span>3</span> Lưu bài</button><button type="button" onclick="focusPracticePart('assessment')"><span>4</span> Kiểm tra</button></nav>
           <section class="ws-card glass-panel" id="practiceMission">
             <p class="ws-eyebrow" id="activePlatformLabel">Nhiệm vụ của bạn</p><h2 id="practiceTitle"></h2><p id="exercise"></p><p id="platformCapability" class="small"></p>
-            <details id="practiceHelp" open><summary>1. Chuẩn bị và thực hiện</summary><div class="practice-instructions"><section><h3>Chuẩn bị</h3><ol id="platformSetupSteps"></ol></section><section><h3>Các bước thực hiện</h3><ol id="practiceSteps"></ol></section></div><h3>Kết quả cần kiểm tra</h3><ul id="platformExpected"></ul><details><summary>Xử lý lỗi thường gặp</summary><ul id="platformTroubleshooting"></ul></details><details><summary>Thử thêm và đối chiếu</summary><p id="labGuide"></p><p id="platformComparisonMission"></p><ul id="platformComparisonMeasures"></ul><p id="platformComparisonLimit" class="small"></p></details></details>
+            <details id="practiceHelp" open><summary>1. Chuẩn bị và thực hiện</summary><div id="labProjectInstructions"></div><div id="legacyPracticeInstructions"><div class="practice-instructions"><section><h3>Chuẩn bị</h3><ol id="platformSetupSteps"></ol></section><section><h3>Các bước thực hiện</h3><ol id="practiceSteps"></ol></section></div><h3>Kết quả cần kiểm tra</h3><ul id="platformExpected"></ul><details><summary>Xử lý lỗi thường gặp</summary><ul id="platformTroubleshooting"></ul></details></div><details><summary>Thử thêm và đối chiếu</summary><p id="labGuide"></p><p id="platformComparisonMission"></p><ul id="platformComparisonMeasures"></ul><p id="platformComparisonLimit" class="small"></p></details></details>
             <label for="prediction">Trước khi chạy: bạn sẽ thử đầu vào nào, dự kiến kết quả ra sao?</label>
             <textarea id="prediction" rows="2" maxlength="2000" placeholder="Ví dụ: đặt thời gian bật 200 ms, tắt 800 ms; dự kiến LED nháy một lần mỗi giây."></textarea>
             <div id="sampleCodeActions" class="code-box-head"><span id="codeLangLabel">Mã nguồn mẫu</span><select id="codeVariantSelect" aria-label="Môi trường của mã mẫu" hidden></select><button type="button" onclick="copySampleCode()">Sao chép mã mẫu</button><button type="button" onclick="downloadSampleCode()">Tải mã mẫu</button></div>
@@ -98,6 +99,8 @@
           <section id="labWorkspace" class="ws-card glass-panel" aria-label="Bài thực hành của tôi"></section>
           <section class="ws-card glass-panel" id="assessment">
             <h2>4. Ghi kết quả và kiểm tra</h2>
+            <div id="labProjectReview"></div>
+            <details id="lessonKnowledgeReview" open><summary>Kiểm tra kiến thức của bài học và hồ sơ khóa</summary>
             <label for="practiceSource">Bạn thực hành bằng</label><select id="practiceSource"><option value="">Chọn nơi bạn vừa thực hành</option><option value="local-model">Bàn mô hình trong web</option><option value="external">Editor / lab nhúng hoặc mở riêng</option><option value="hardware">Bộ kit thật</option></select>
             <p id="platformEvidencePrompt" class="small"></p><p id="modelEvidenceStatus" class="small" role="status"></p>
             <label for="observation">Kết quả lần chạy đầu</label><textarea id="observation" rows="2" maxlength="3000" placeholder="Ghi đầu vào và số đo, trạng thái hoặc đường đi quan sát được."></textarea>
@@ -116,6 +119,7 @@
             <ul id="completionChecklist" class="completion-checklist"></ul>
             <button type="button" id="completeLesson" class="btn--primary" onclick="markLessonComplete()">Xác nhận hoàn thành bài</button>
             <p class="small">Tiến độ ghi nhận việc bạn tự báo cáo và làm kiểm tra. Kết quả từ editor hoặc kit do bạn ghi lại; bàn mô hình ghi thao tác theo quy tắc của từng bài.</p>
+            </details>
           </section>
         </div>
       </section>
@@ -136,9 +140,10 @@
   <dialog id="microbitResetDialog" class="dialog" aria-labelledby="microbitResetTitle"><div class="dialog-body"><h2 id="microbitResetTitle">Nạp lại mã mẫu của bài này?</h2><p>Mã đã chỉnh sửa của bài đang mở sẽ được thay bằng mã mẫu. Hãy tải bản cần giữ trước khi tiếp tục. Dự án của các bài khác được giữ nguyên.</p></div><div class="dialog-foot"><button id="microbitCancelReset" type="button" class="btn" onclick="document.getElementById('microbitResetDialog').close()">Giữ mã hiện tại</button><button id="microbitConfirmReset" type="button" class="btn btn--primary" onclick="resetMicrobitSource()">Nạp mã mẫu</button></div></dialog>
   <script type="module" src="../src/app.js?v=ai-spending-v1"></script>
   <script type="module">import { MicrobitEditorBridge } from '../src/modules/learning/MicrobitEditorBridge.js?v=account-sync-v1'; window.STROBOT_MICROBIT_BRIDGE = MicrobitEditorBridge;</script>
-<script type="module">import { mountLessonBench } from '../src/modules/learning/LessonBench.js?v=guided-learning-v15'; import * as portfolio from '../src/modules/learning/PracticePortfolio.js?v=lab-embed-v3'; window.STROBOT_MOUNT_LESSON_BENCH=mountLessonBench; window.STROBOT_PRACTICE_PORTFOLIO=portfolio;</script>
+<script type="module">import { mountLessonBench } from '../src/modules/learning/LessonBench.js?v=guided-learning-v15'; import * as portfolio from '../src/modules/learning/PracticePortfolio.js?v=lab-paths-v1'; window.STROBOT_MOUNT_LESSON_BENCH=mountLessonBench; window.STROBOT_PRACTICE_PORTFOLIO=portfolio;</script>
 <script type="module">import { LabWorkspacePanel } from '../src/modules/learning/LabWorkspace.js?v=lab-embed-v3'; import { LabFileStore } from '../src/services/LabFileStore.js?v=lab-files-v2'; window.STROBOT_LAB_WORKSPACE=LabWorkspacePanel; window.STROBOT_LAB_FILE_STORE=LabFileStore;</script>
-<script type="module">import { getPlatformGuide } from '../src/modules/learning/PlatformGuides.js?v=lab-embed-v3'; window.STROBOT_PLATFORM_GUIDE=getPlatformGuide;</script>
+<script type="module">import { getPlatformGuide } from '../src/modules/learning/PlatformGuides.js?v=lab-paths-v1'; window.STROBOT_PLATFORM_GUIDE=getPlatformGuide;</script>
+<script type="module">import { LabLearningPanel } from '../src/modules/learning/LabLearningPanel.js?v=lab-paths-v1'; window.STROBOT_LAB_LEARNING_PANEL=LabLearningPanel;</script>
 <script src="../src/data/curriculum.js?v=workspace-v16"></script>
 <script src="../src/data/lesson-pdfs.js?v=workspace-v16"></script>
 <script id="lab-platform-data" data-lab-version="38eae86c2a95">
@@ -242,22 +247,28 @@ const qs=new URLSearchParams(location.search),aliases={vex:'vex-iq',vexiq:'vex-i
 let requested=(qs.get('course')||qs.get('courseId')||qs.get('khoa')||location.hash.slice(1)||'').toLowerCase();requested=aliases[requested]||requested;
 let course=COURSES.find(c=>c.id===requested)||COURSES.find(c=>c.id===state.last)||COURSES[0],currentLessonIndex=0,pdfURL=null,frameKey='',busy=false;
 let microbitEditor=null,localBench=null,pendingImport=null,labNeedsStart=true,activePlatformGuide=null,activeLabUrl='',activeLabScope='';
-let learnerSnapshotKeys=[];let learningLevel='beginner',workspaceReady=false,labWorkspace=null,navigationTouched=false;
+let learnerSnapshotKeys=[];let learningLevel='beginner',workspaceReady=false,labWorkspace=null,labLearningPanel=null,navigationTouched=false;
 function writableWorkspace(){return workspaceReady&&learningStorage&&learningStorage.ownerId===learnerSyncService?.ownerId}
 function currentWorkspaceContext(){return {ownerId:learningStorage?.ownerId||null,accountLabel:learnerSyncService?.user?.email||'',courseId:course.id,lessonId:lesson().id,platformKey:frameKey||defaultLabKey(),platformName:labs[frameKey||defaultLabKey()]?.name||'Bài làm'}}
 function matchesWorkspace(context){const now=currentWorkspaceContext();return writableWorkspace()&&['ownerId','courseId','lessonId','platformKey'].every(key=>context?.[key]===now[key])}
-function flushWorkspace(){if(labWorkspace?.dirty&&!labWorkspace.corrupt)labWorkspace.persist()}
+function flushWorkspace(){labLearningPanel?.flush();if(labWorkspace?.dirty&&!labWorkspace.corrupt)labWorkspace.persist()}
 function renderWorkspace(){labWorkspace?.setContext(currentWorkspaceContext(),record(),!!writableWorkspace())}
-function setPrivateControls(){const disabled=!writableWorkspace();document.querySelectorAll('#assessment input,#assessment textarea,#assessment select,#assessment button,#prediction,#learningLevel,#confirmImportNotes').forEach(node=>node.disabled=disabled);$('localLab').inert=disabled;$('localLab').setAttribute('aria-busy',String(disabled));renderEvidenceStatus();}
+function setPrivateControls(){const disabled=!writableWorkspace();document.querySelectorAll('#assessment input,#assessment textarea,#assessment select,#assessment button,#prediction,#learningLevel,#confirmImportNotes').forEach(node=>{if(!node.closest('#labProjectReview'))node.disabled=disabled});$('localLab').inert=disabled;$('localLab').setAttribute('aria-busy',String(disabled));renderEvidenceStatus();}
 function refreshOwnedView(){const index=currentLessonIndex,tab=$('labView').hidden?'theory':'lab',platform=frameKey;loadLesson(index);if(tab==='lab'){if(courseLabKeys().includes(platform))selectLabPlatform(platform);switchMainTab('lab')}}
 const labs=window.STROBOT_LAB_PLATFORMS;
 function lesson(){return course.lessons[currentLessonIndex]}function record(){state[course.id]??={};const id=lesson().id;state[course.id][id]??={note:'',choice:null,done:false};return state[course.id][id]}
 function save(){if(!writableWorkspace())return false;try{state.last=course.id;const raw=JSON.stringify(state);if(!learningStorage.enforcesSnapshotQuota){if(new TextEncoder().encode(raw).length>5*1024*1024)throw Error('Hồ sơ khóa học vượt 5 MiB; tải mã hoặc hồ sơ để giữ bản nháp.');const snapshotBytes=learnerSnapshotKeys.filter(key=>key!==STORAGE).reduce((sum,key)=>sum+new TextEncoder().encode(learningStorage.getItem(key)||'').length,new TextEncoder().encode(raw).length);if(snapshotBytes>8*1024*1024)throw Error('Hồ sơ đồng bộ vượt 8 MiB. Bản nháp được giữ; hãy tải mã hoặc hồ sơ trước khi thu gọn.')}learningStorage.setItem(STORAGE,raw);tabEditConflict=learnerSyncService?.hasTabDrafts(learningStorage?.ownerId)||false;$('tabConflictRecovery').hidden=!tabEditConflict;$('saveNotice').textContent=learnerSyncService?.status.message||'Đã lưu trên trình duyệt này.';return true}catch(error){if(error?.code==='TAB_EDIT_CONFLICT'){tabEditConflict=true;$('tabConflictRecovery').hidden=false;$('saveNotice').textContent=error.message;toast(error.message)}else $('saveNotice').textContent=error?.message||'Không lưu được: hãy tải nhật ký để tránh mất dữ liệu.';return false}}
 function useLatestTabCopy(){if(!tabEditConflict||!confirm('Bỏ bản nháp chưa lưu của tab này và dùng bản đang lưu? Hãy tải hồ sơ bản nháp trước nếu cần giữ lại.'))return;try{const latest=JSON.parse(learningStorage?.getItem(STORAGE)||'{}');if(!latest||typeof latest!=='object'||Array.isArray(latest))throw Error();state=latest;learnerSyncService?.discardTabDraft(STORAGE,learningStorage?.ownerId);tabEditConflict=false;$('tabConflictRecovery').hidden=true;loadLesson(currentLessonIndex);$('saveNotice').textContent='Đã nạp bản đang lưu theo lựa chọn của bạn.'}catch{toast('Chưa đọc được bản đang lưu. Bản nháp trong tab vẫn được giữ.')}}
-window.addEventListener('beforeunload',event=>{if(tabEditConflict||labWorkspace?.hasDraft()){event.preventDefault();event.returnValue=''}});
+window.addEventListener('beforeunload',event=>{if(tabEditConflict||labWorkspace?.hasDraft()||labLearningPanel?.hasDraft()){event.preventDefault();event.returnValue=''}});
 function toast(t){$('notice').textContent=t}
 async function initPage(){
  // Public lessons render immediately; owner-scoped records remain locked until identity resolves.
+ labLearningPanel=new window.STROBOT_LAB_LEARNING_PANEL({routeHost:$('labLearningPath'),instructionsHost:$('labProjectInstructions'),reviewHost:$('labProjectReview'),
+  isCurrent:matchesWorkspace,getRecords:()=>state[course.id]||{},onGoSave:()=>focusPracticePart('labWorkspace'),
+  hasSavedWork:context=>matchesWorkspace(context)&&matchesWorkspace(labWorkspace?.context)&&Boolean(labWorkspace?.remoteFiles?.length||labWorkspace?.files?.length||labWorkspace?.saved&&(labWorkspace.saved.notes.trim()||labWorkspace.saved.code.trim()||labWorkspace.saved.projectUrl)),
+  onWrite:(context,value)=>{if(!context.ownerId||!matchesWorkspace(context))return false;const r=record(),previous=r.labPractice;r.labPractice={...(previous||{}),[context.platformKey]:value};if(!save()){r.labPractice=previous;return false}return true},
+  onNavigate:(context,lessonId)=>{if(context.courseId!==course.id)return;const index=course.lessons.findIndex(item=>item.id===lessonId);if(index<0)return;flushWorkspace();const key=context.platformKey;loadLesson(index);selectLabPlatform(key);switchMainTab('lab');focusPracticePart('practiceMission')}
+ });
  labWorkspace=new window.STROBOT_LAB_WORKSPACE($('labWorkspace'),{
   fileStore:new window.STROBOT_LAB_FILE_STORE(),
   isCurrent:matchesWorkspace,getSyncStatus:()=>learnerSyncService?.status,
@@ -268,8 +279,9 @@ async function initPage(){
    const evidence=record().modelEvidence;
    return ['Kết quả lần chạy gần nhất: '+evidence.summary,'Các thao tác đã ghi:',...(evidence.actions||[]).slice(-4)].join('\n').slice(0,2000);
   },
-  onSave:(context,work)=>{if(!context.ownerId||!matchesWorkspace(context))return false;const r=record(),previous=r.labWork;r.labWork={...(r.labWork||{}),[context.platformKey]:work};if(!save()){r.labWork=previous;return false}return true}
+  onSave:(context,work)=>{if(!context.ownerId||!matchesWorkspace(context))return false;const r=record(),previous=r.labWork;r.labWork={...(r.labWork||{}),[context.platformKey]:work};if(!save()){r.labWork=previous;return false}queueMicrotask(()=>labLearningPanel?.refreshEligibility());return true}
  });
+ new MutationObserver(()=>labLearningPanel?.refreshEligibility()).observe($('labWorkFileList'),{childList:true});
  $('learningLevel').value=learningLevel;
  $('learningLevel').onchange=()=>{if(!writableWorkspace())return;learningLevel=$('learningLevel').value;try{learningStorage.setItem('strobot.learning.level.v1',learningLevel)}catch{}renderLearningExplanation();renderPlatformGuide(frameKey||defaultLabKey())};
  $('courseSelect').innerHTML=COURSES.map(c=>'<option value="'+c.id+'">'+esc(c.name)+' · 6 bài</option>').join('');$('courseSelect').value=course.id;
@@ -294,7 +306,7 @@ async function initPage(){
   try{const level=learningStorage?.getItem('strobot.learning.level.v1');if(['beginner','intermediate','advanced'].includes(level))learningLevel=level}catch{}
   workspaceReady=true;$('learningLevel').value=learningLevel;$('courseSelect').value=course.id;refreshOwnedView();
   document.addEventListener('strobot:sync-status',event=>{$('saveNotice').textContent=event.detail.message;labWorkspace?.updateStatus()});
-  document.addEventListener('strobot:learner-scope-changed',()=>{workspaceReady=false;microbitEditor?.destroy();microbitEditor=null;localBench?.destroy();localBench=null;labWorkspace?.destroy();$('labWorkspace').replaceChildren();$('frameHost').replaceChildren();$('localLab').replaceChildren();activeLabUrl='';activeLabScope='';$('labExternalBtn').removeAttribute('href');$('labExternalBtn').setAttribute('aria-disabled','true');state={};pendingImport=null;for(const id of ['journal','prediction','observation','explanation','transfer','projectUrl'])$(id).value='';$('portfolioImportDialog').close();$('microbitResetDialog').close();setPrivateControls();renderLessons();location.reload()});
+  document.addEventListener('strobot:learner-scope-changed',()=>{workspaceReady=false;microbitEditor?.destroy();microbitEditor=null;localBench?.destroy();localBench=null;labLearningPanel?.destroy();labWorkspace?.destroy();$('labWorkspace').replaceChildren();$('frameHost').replaceChildren();$('localLab').replaceChildren();activeLabUrl='';activeLabScope='';$('labExternalBtn').removeAttribute('href');$('labExternalBtn').setAttribute('aria-disabled','true');state={};pendingImport=null;for(const id of ['journal','prediction','observation','explanation','transfer','projectUrl'])$(id).value='';$('portfolioImportDialog').close();$('microbitResetDialog').close();setPrivateControls();renderLessons();location.reload()});
   document.addEventListener('strobot:learner-data-updated',()=>{if(!writableWorkspace()||tabEditConflict)return;try{const fresh=JSON.parse(learningStorage?.getItem(STORAGE)||'{}');if(fresh&&typeof fresh==='object'&&!Array.isArray(fresh)){state=fresh;refreshOwnedView()}}catch{}});
   $('saveNotice').textContent=learnerSyncService.status.message;toast('');
  }catch{setPrivateControls();toast('Chưa mở được hồ sơ học tập. Bạn vẫn có thể đọc bài; tải lại trang để thử kết nối.')}
@@ -341,6 +353,9 @@ function loadLesson(i) {
 function renderLearningExplanation(){window.STROBOT_LESSON_VIEW.renderLearningGuide($('learningGuideContent'),lesson(),{level:learningLevel})}
 function renderPlatformGuide(key){
  const guide=window.STROBOT_PLATFORM_GUIDE({course,lesson:lesson(),platformKey:key,level:learningLevel});activePlatformGuide=guide;
+ labLearningPanel?.setContext({...currentWorkspaceContext(),platformKey:key},record(),!!writableWorkspace());
+ $('legacyPracticeInstructions').hidden=Boolean(guide.project);
+ $('lessonKnowledgeReview').open=!guide.project;
  $('activePlatformLabel').textContent=labs[key].name+(guide.activityType==='related'?' · Hoạt động bổ trợ':' · Thực hành bài học');
  $('practiceTitle').textContent=guide.title;$('exercise').textContent=guide.goal;
  $('platformCapability').textContent=guide.capability;
@@ -447,7 +462,7 @@ function selectLabPlatform(key,{projectUrl,reload=false}={}) {
  if(cfg.controller==='microbit-python') {
   $('microbitEditorTools').hidden=false;
   $('microbitDownloadBtn').disabled=true;
-  const starter=/MicroPython/i.test(lesson().lang)?lesson().code:lesson().codeVariants?.find(v=>/MicroPython/i.test(v.lang))?.code;
+  const starter=activePlatformGuide?.codeExamples.find(example=>/MicroPython/i.test(example.lang))?.code||(/MicroPython/i.test(lesson().lang)?lesson().code:lesson().codeVariants?.find(v=>/MicroPython/i.test(v.lang))?.code);
   if(starter && window.STROBOT_MICROBIT_BRIDGE) {
    microbitEditor=new window.STROBOT_MICROBIT_BRIDGE({storage:learningStorage}).attach(f,{courseId:course.id,lessonId:lesson().id,code:starter,title:lesson().title,onStatus:(message,status)=>{
     $('microbitEditorStatus').textContent=message;$('microbitEditorStatus').dataset.state=status;

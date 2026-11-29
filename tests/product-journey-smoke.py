@@ -380,6 +380,7 @@ def main():
                 expect(learner.locator('#main')).to_have_attribute('aria-busy', 'false')
                 learner.locator('#tabBtnLab').click()
                 expect(learner.locator('#labWorkSave')).to_be_enabled()
+                learner.locator('#lessonKnowledgeReview > summary').click()
                 details = learner.locator('#journal').locator('xpath=ancestor::details[1]')
                 if details.get_attribute('open') is None:
                     details.locator(':scope > summary').click()
@@ -398,7 +399,10 @@ def main():
                 expect(learner.locator('#labWorkFileStatus')).to_contain_text('Đã lưu 4 tệp', timeout=30000)
                 expect(learner.locator('#labWorkFileList li')).to_have_count(4)
                 learner.locator('#labWorkSave').click()
+                learner.locator('#labProjectInstructions details[data-step-id="s1"] input').check()
+                learner.locator('#labProjectReview [data-check-id="c1"] textarea').fill('Private project observation: closed circuit checked.')
                 learner.locator('#labButtons button[data-lab-key="local"]').click()
+                learner.locator('#lessonKnowledgeReview > summary').click()
                 learner.locator('#prediction').fill('The LED should light with a closed forward circuit.')
                 learner.locator('#practiceSource').select_option('local-model')
                 learner.locator('#localLab').get_by_role('button', name='Thử mạch', exact=True).click()
@@ -425,6 +429,8 @@ def main():
                     work = record.get('labWork', {}).get('wokwi', {})
                     return (record.get('note') == note_a and record.get('done') is True
                             and work.get('version') == 1 and work.get('code') == lab_code and work.get('notes') == lab_notes
+                            and record.get('labPractice', {}).get('wokwi', {}).get('steps') == ['s1']
+                            and record.get('labPractice', {}).get('wokwi', {}).get('observations', {}).get('c1') == 'Private project observation: closed circuit checked.'
                             and 'files' not in work)
                 eventually(saved_work, 'Completed practice and lab checkpoint did not reach PostgreSQL', page=learner)
                 file_scope = '?courseId=arduino&lessonId=led&platformKey=wokwi'
@@ -443,11 +449,14 @@ def main():
                 token_a_second_device = login_a_second_device['tokens']['accessToken']
                 expect(learner_again.locator('#account-student-content [data-course-id="arduino"] progress')).to_have_attribute('value', '1')
                 expect(learner_again.locator('#account-resume-study')).to_have_attribute('href',
-                    'course.learning.html?course=arduino&lesson=timing')
+                    'course.learning.html?course=arduino&lesson=led&view=lab&lab=wokwi')
                 learner_again.goto(course_url, wait_until='domcontentloaded')
                 expect(learner_again.locator('#main')).to_have_attribute('aria-busy', 'false')
                 learner_again.locator('#tabBtnLab').click()
                 expect(learner_again.locator('#labWorkSave')).to_be_enabled()
+                learner_again.locator('#lessonKnowledgeReview > summary').click()
+                expect(learner_again.locator('#labProjectInstructions details[data-step-id="s1"] input')).to_be_checked()
+                expect(learner_again.locator('#labProjectReview [data-check-id="c1"] textarea')).to_have_value('Private project observation: closed circuit checked.')
                 details = learner_again.locator('#journal').locator('xpath=ancestor::details[1]')
                 if details.get_attribute('open') is None:
                     details.locator(':scope > summary').click()

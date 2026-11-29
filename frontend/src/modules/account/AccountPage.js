@@ -1,7 +1,7 @@
 import { accountService, ACCOUNT_CONNECTION_EVENT } from '../../services/AccountService.js';
 import { learnerSync } from '../../services/LearnerSyncService.js';
 import { attachAgentPanel } from './AgentPanel.js';
-import { workspaceAccess, canUpdateStudentStatus, canApproveStudent, readLearningDashboard } from './LearningDashboard.js?v=product-account-v3';
+import { workspaceAccess, canUpdateStudentStatus, canApproveStudent, readLearningDashboard } from './LearningDashboard.js?v=lab-paths-v1';
 import { attachAiAdminSetup, canConfigureAi } from './AiAdminSetup.js?v=ai-spending-v1';
 
 const node = (tag, text, className) => {
@@ -406,10 +406,10 @@ export class AccountPage {
             output.replaceChildren();
             const course = dashboard.resumeCourse || dashboard.courses[0];
             const resume = node('div', undefined, 'account-resume'), welcome = node('div');
-            welcome.append(node('span', dashboard.resumeCourse ? 'BÀI HỌC GẦN NHẤT' : 'BẮT ĐẦU HÀNH TRÌNH', 'account-role-note'), node('h3', course.name), node('p', course.nextLessonTitle));
+            welcome.append(node('span', course.resumeLab ? 'TIẾP TỤC THỰC HÀNH' : dashboard.resumeCourse ? 'BÀI HỌC GẦN NHẤT' : 'BẮT ĐẦU HÀNH TRÌNH', 'account-role-note'), node('h3', course.name), node('p', course.resumeLab?.label || course.nextLessonTitle));
             const actions = node('div', undefined, 'account-actions');
-            const continueLink = node('a', dashboard.resumeCourse ? 'Tiếp tục học →' : 'Bắt đầu học →', 'btn btn--primary'); continueLink.id = 'account-resume-study';
-            continueLink.href = `course.learning.html?course=${encodeURIComponent(course.id)}&lesson=${encodeURIComponent(course.nextLessonId)}`;
+            const continueLink = node('a', course.resumeLab ? (course.resumeLab.review ? 'Xem lại bài lab →' : 'Tiếp tục bài lab →') : dashboard.resumeCourse ? 'Tiếp tục học →' : 'Bắt đầu học →', 'btn btn--primary'); continueLink.id = 'account-resume-study';
+            continueLink.href = course.resumeLab?.href || `course.learning.html?course=${encodeURIComponent(course.id)}&lesson=${encodeURIComponent(course.nextLessonId)}`;
             const agent = node('button', 'Hỏi trợ lý AI', 'btn btn--ghost'); agent.type = 'button'; agent.id = 'account-open-agent';
             agent.addEventListener('click', () => { const details = this.$('#account-agent-details'); details.open = true; details.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
             actions.append(continueLink, agent); resume.append(welcome, actions); output.append(resume);
@@ -423,10 +423,11 @@ export class AccountPage {
             for (const course of dashboard.courses) {
                 const item = node('article', undefined, 'account-learning-course'); item.dataset.courseId = course.id;
                 item.append(node('h3', course.name), node('p', `${course.completed}/${course.total} bài tự hoàn thành · ${course.journals} nhật ký`));
+                item.append(node('p', `Bài lab đã tự xác nhận: ${course.labProjects.completed}/${course.labProjects.total}`, 'account-role-note'));
                 const meter = node('progress'); meter.max = course.total; meter.value = course.completed;
                 meter.setAttribute('aria-label', `${course.name}: ${course.completed} trên ${course.total} bài tự hoàn thành`);
-                const link = node('a', course.saved ? `Tiếp tục: ${course.nextLessonTitle} →` : 'Mở bài đầu tiên →', 'account-resume-link');
-                link.href = `course.learning.html?course=${encodeURIComponent(course.id)}&lesson=${encodeURIComponent(course.nextLessonId)}`;
+                const link = node('a', course.resumeLab ? `${course.resumeLab.review ? 'Xem lại' : 'Tiếp tục'}: ${course.resumeLab.label} →` : course.saved ? `Tiếp tục: ${course.nextLessonTitle} →` : 'Mở bài đầu tiên →', 'account-resume-link');
+                link.href = course.resumeLab?.href || `course.learning.html?course=${encodeURIComponent(course.id)}&lesson=${encodeURIComponent(course.nextLessonId)}`;
                 item.append(meter, link); grid.append(item);
             }
             output.append(grid);

@@ -1,5 +1,7 @@
 # Luồng tự học và thực hành
 
+Phần Thực hành có [năm dự án từ dễ đến khó cho từng lựa chọn lab](lab-learning-paths.md): 65 bài thực hành theo nền tảng, với hướng dẫn từng bước, ca chạy thử, bài làm cần lưu và tiến độ riêng theo tài khoản. Các bài bổ trợ và hồ sơ cũ được giữ nguyên.
+
 Giao diện dành cho học sinh THCS, THPT bắt đầu học STEM Robotics. Tài khoản, tiến độ và bài thực hành được đồng bộ với database; agent dùng cấu hình do admin quản lý.
 
 ## Hành trình học

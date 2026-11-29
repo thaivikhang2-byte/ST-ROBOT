@@ -1,6 +1,7 @@
 // Local learning records are learner reports, including when the fields are complete.
 // These helpers never read storage, mutate an existing record, or verify a claim.
 import { normalizeLabWorkMap } from './LabWorkspace.js?v=lab-embed-v3';
+import { normalizeLabPracticeMap } from './LabPracticeProgress.js?v=lab-paths-v1';
 export const limits = Object.freeze({
     backupBytes: 5 * 1024 * 1024,
     lessons: 100,
@@ -98,6 +99,7 @@ function normalizeRecord(value, lesson, imported, courseId) {
     }
     if (hasOwn(value, 'projectUrl')) result.projectUrl = projectUrl(value.projectUrl);
     if (hasOwn(value, 'labWork')) result.labWork = normalizeLabWorkMap(value.labWork, courseId);
+    if (hasOwn(value, 'labPractice')) result.labPractice = normalizeLabPracticeMap(value.labPractice, courseId, lesson.id);
     if (hasOwn(value, 'completedAt')) result.completedAt = exportedAt(value.completedAt);
     if (hasOwn(value, 'modelEvidence') && value.modelEvidence !== null) result.modelEvidence = modelEvidence(value.modelEvidence, lesson.id);
     // Importing a checked box must never turn it into independently verified learning.

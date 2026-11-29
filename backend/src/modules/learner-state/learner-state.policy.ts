@@ -89,6 +89,43 @@ function validateLabWork(value: unknown, courseId: string) {
   }
 }
 
+const practiceLessons: Readonly<Record<string, readonly string[]>> = {
+  arduino: ['led', 'timing', 'distance', 'alarm', 'project'],
+  microbit: ['matrix', 'buttons', 'light', 'counter', 'project'],
+  'vex-iq': ['drive', 'turn', 'detect', 'mission', 'control'],
+  'lego-spike': ['mechanism', 'colors', 'sort', 'state', 'project'],
+  'vex-vr': ['sequence', 'loop', 'avoid', 'search', 'experiment'],
+};
+const practicePlatforms: Readonly<Record<string, readonly string[]>> = {
+  arduino: ['circuit', 'avr', 'wokwi', 'phet', 'local'], microbit: ['python', 'local'],
+  'vex-iq': ['gears', 'local'], 'lego-spike': ['gears', 'local'], 'vex-vr': ['gears', 'local'],
+};
+function practiceTime(value: unknown): boolean {
+  if (typeof value !== 'string' || value.length > 64
+    || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(value)
+    || !Number.isFinite(Date.parse(value))) return false;
+  const day = new Date(value.slice(0, 10) + 'T00:00:00.000Z');
+  return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === value.slice(0, 10);
+}
+function validateLabPractice(value: unknown, courseId: string, lessonId: string): void {
+  if (!object(value)) fail('Invalid lab practice map');
+  const fields = ['version', 'projectId', 'steps', 'observations', 'reflection', 'savedAt', 'completedAt'];
+  const index = practiceLessons[courseId].indexOf(lessonId);
+  for (const [platform, progress] of Object.entries(value)) {
+    if (!practicePlatforms[courseId].includes(platform) || index < 0 || !object(progress)
+      || Object.keys(progress).length !== fields.length || Object.keys(progress).some(key => !fields.includes(key))
+      || progress.version !== 1 || progress.projectId !== 'p' + (index + 1)) fail('Invalid scoped lab practice');
+    if (!Array.isArray(progress.steps) || progress.steps.length > 24
+      || progress.steps.some(step => typeof step !== 'string' || !/^s(?:[1-9]|1\d|2[0-4])$/.test(step))
+      || new Set(progress.steps).size !== progress.steps.length) fail('Invalid lab practice steps');
+    if (!object(progress.observations) || Object.keys(progress.observations).length > 8
+      || Object.entries(progress.observations).some(([key, observation]) => !/^c[1-8]$/.test(key)
+        || !short(observation, 1000) || Buffer.byteLength(observation as string, 'utf8') > 4000)) fail('Invalid lab practice observations');
+    if (!short(progress.reflection, 2000) || Buffer.byteLength(progress.reflection as string, 'utf8') > 8000
+      || !practiceTime(progress.savedAt) || (progress.completedAt !== null && !practiceTime(progress.completedAt))) fail('Invalid lab practice reflection or time');
+  }
+}
+
 function safeTree(value: unknown, budget: { count: number }, depth = 0): void {
   if (++budget.count > 100000 || depth > 24) fail('Learner data structure exceeds limits');
   if (typeof value === 'number' && !Number.isFinite(value)) fail('Learner data contains an invalid number');
@@ -118,6 +155,7 @@ function validateCourseState(value: unknown) {
         else if (field === 'completionSource') { if (typeof item !== 'string' || !['self-report', 'imported-self-report'].includes(item)) fail('Invalid completion source'); }
         else if (field === 'completedAt') { if (!time(item)) fail('Invalid completion time'); }
         else if (field === 'labWork') validateLabWork(item, courseId);
+        else if (field === 'labPractice') validateLabPractice(item, courseId, lessonId);
         else if (field === 'modelEvidence') {
           if (item === null) continue;
           if (!object(item) || item.kind !== 'local-model' || item.lessonId !== lessonId || !short(item.summary, 2000) || !Array.isArray(item.actions) || item.actions.length > 40 || item.actions.some(action => !short(action, 200)) || (item.prediction !== undefined && !short(item.prediction, 2000))) fail('Invalid model evidence');

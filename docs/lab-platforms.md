@@ -1,5 +1,7 @@
 # Lab integrations
 
+The [progressive learning paths](lab-learning-paths.md) provide five projects for each of the thirteen course/platform choices. The active project selects its own instructions, code, experiments and account progress; optional original lessons remain available.
+
 ## Editable micro:bit Python Editor
 
 The micro:bit course now defaults to the Foundation's full Python Editor V3:

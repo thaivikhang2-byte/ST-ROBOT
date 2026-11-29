@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import {spawnSync} from 'node:child_process';
 import {getPlatformGuide} from '../frontend/src/modules/learning/PlatformGuides.js';
 import {getLabWorkflow} from '../frontend/src/modules/learning/LabPlatformWorkflows.js';
+import {getArduinoGuide} from '../frontend/src/modules/learning/guides/ArduinoGuides.js';
 
 const curriculum = JSON.parse(fs.readFileSync(new URL('../ai-server/curriculum.json', import.meta.url)));
 const registry = {window: {}};
@@ -74,8 +75,11 @@ for (const guide of guides.filter(value => ['scratch', 'arcade'].includes(value.
     assert.match(guide.capability, /chỉ chạy/);
 }
 for (const guide of guides.filter(value => value.platformKey === 'wokwi')) {
-    assert.match(guide.setupSteps.join(' '), /sketch\.ino/);
-    if (['distance', 'alarm', 'project'].includes(guide.lessonId)) assert.match(guide.setupSteps.join(' '), /TRIG→D9, ECHO→D10/);
+    assert.match([...guide.setupSteps, ...guide.steps].join(' '), /sketch\.ino/);
+    if (['distance', 'alarm', 'project'].includes(guide.lessonId)) {
+        assert.match(guide.codeExamples[0].code, /TRIG_PIN\s*=\s*9/);
+        assert.match(guide.codeExamples[0].code, /ECHO_PIN\s*=\s*10/);
+    }
 }
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'platform-guides-'));
@@ -89,7 +93,10 @@ try {
 
     // Compile AND execute the six LED-only sketches against a declared host API.
     // This catches an API/language mismatch and checks their observable LED traces.
-    for (const guide of guides.filter(value => value.platformKey === 'avr')) {
+    // Keep testing the six retained lesson programs as well as the new path
+    // programs exercised by lab-learning-paths.mjs.
+    for (const lesson of curriculum.find(course => course.id === 'arduino').lessons) {
+        const guide = {...getArduinoGuide(lesson, 'avr'), lessonId: lesson.id, id: `legacy-avr/${lesson.id}`};
         const source = path.join(temporary, `${guide.lessonId}.cpp`);
         const binary = path.join(temporary, guide.lessonId);
         fs.writeFileSync(source, `#include <iostream>\nusing byte = unsigned char;\nconst int LED_BUILTIN=13,OUTPUT=1,HIGH=1,LOW=0;\nunsigned long elapsed=0;\nvoid pinMode(int,int){}\nvoid digitalWrite(int,int value){std::cout<<elapsed<<":"<<value<<"\\n";}\nvoid delay(unsigned long ms){elapsed+=ms;}\n${guide.codeExamples[0].code}\nint main(){setup();loop();}\n`);

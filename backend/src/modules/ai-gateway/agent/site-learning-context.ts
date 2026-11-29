@@ -6,6 +6,7 @@ import { courseLessons } from '../../learner-state/learner-state.policy';
 import { learningReportCourses } from './learning-reports';
 import { siteCourseLabs, siteLabPlatforms } from './site-lab-catalog';
 import { siteLabWorkflows } from './site-lab-workflows';
+import { siteLabProjects } from './site-lab-projects';
 
 type JsonRecord = Record<string, unknown>;
 const object = (value: unknown): value is JsonRecord => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -50,10 +51,15 @@ export function siteLessonContext(courseSlug: string, lessonSlug: string, platfo
   const course = siteCatalog().find(c => c.id === courseSlug);
   const lesson = course?.lessons.find(l => l.id === lessonSlug);
   if (!course || !lesson) throw new NotFoundException('Approved site lesson');
+  const project = platformKey ? siteLabProjects[courseSlug]?.[platformKey]?.[lessonSlug] : undefined;
   return {
     source: 'approved-site-curriculum', courseSlug, lessonSlug, course: course.name,
-    lesson: lesson.title, goal: lesson.goal, lessonContent: clip(lesson.theory ?? '', 5000),
-    code: clip(lesson.code ?? '', 3200), exercise: clip(lesson.exercise ?? '', 1000), language: lesson.lang,
+    lesson: lesson.title, goal: project?.goal || lesson.goal, lessonContent: clip(lesson.theory ?? '', project ? 1500 : 5000),
+    code: clip(project ? project.code || '' : lesson.code ?? '', 3500), exercise: clip(project?.goal || lesson.exercise || '', 1000),
+    language: project ? project.language || 'Mô hình hoặc mạch không chạy mã' : lesson.lang,
+    ...(project ? {practiceProject:{id:project.id,title:project.title,source:'approved-site-lab-path',
+      steps:project.steps.map(step=>clip(step,280)),checks:project.checks.map(check=>clip(check,220)),reflection:clip(project.reflection,500),
+      notice:'Public instructions and expected results, not proof that the learner ran the lab. Text may be clipped; use the website for complete assembly steps.'}} : {}),
     labs: siteLabResources(courseSlug, platformKey),
     ...(platformKey && siteLabWorkflows[platformKey]
       ? { nativeSavingWorkflow: { platformKey, ...siteLabWorkflows[platformKey] } } : {}),

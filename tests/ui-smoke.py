@@ -1048,6 +1048,7 @@ with sync_playwright() as p:
         page.reload(wait_until='domcontentloaded')
         expect(page.locator('#progressText')).to_contain_text('0/6')
         page.locator('#tabBtnLab').click()
+        page.locator('#lessonKnowledgeReview > summary').click()
         expect(page.locator('#labView')).to_be_visible()
         expect(page.locator('#completeLesson')).to_be_disabled()
         expect(page.locator('#completionChecklist')).to_contain_text('Trả lời đúng')
@@ -1086,6 +1087,7 @@ with sync_playwright() as p:
         expect(page.locator('#practiceSource')).to_have_value('external')
         page.locator('#tabBtnLab').click()
         expect(page.locator('#completeLesson')).to_be_enabled()
+        page.locator('#lessonKnowledgeReview > summary').click()
         page.locator('#completeLesson').click()
         expect(page.locator('#progressText')).to_contain_text('1/6')
         expect(page.locator('#completionStatus')).to_contain_text('Đã ghi nhận hoàn thành bài.')
@@ -1104,6 +1106,7 @@ with sync_playwright() as p:
         page.keyboard.press('Escape')
         expect(page.locator('#pdfModal')).to_be_hidden()
         page.locator('#tabBtnLab').click()
+        page.locator('#lessonKnowledgeReview > summary').click()
         page.locator('#courseBackup > summary').click()
         with page.expect_download() as info:
             page.locator('#exportNotes').click()

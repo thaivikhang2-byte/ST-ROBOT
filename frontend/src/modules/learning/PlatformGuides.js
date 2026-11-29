@@ -1,6 +1,7 @@
 import {getArduinoGuide} from './guides/ArduinoGuides.js?v=lab-embed-v3';
 import {getLocalGuide} from './guides/LocalGuides.js';
 import {getLabWorkflow} from './LabPlatformWorkflows.js?v=lab-embed-v3';
+import {getLabLearningPath, getLabProject} from './LabLearningPaths.js?v=lab-paths-v1';
 
 // These are the choices in lab-platforms.js, not a claim of hardware compatibility.
 const OFFERED = {
@@ -249,9 +250,27 @@ export function getPlatformGuide({course, lesson, platformKey, level = 'beginner
     else if (platformKey === 'python') guide = pythonGuide(lesson);
     else if (platformKey === 'gears') guide = gearsGuide(courseId, lesson);
     if (!guide) throw new RangeError(`Chưa có hướng dẫn ${courseId}/${lesson.id}/${platformKey}.`);
+    const project = getLabProject(courseId, lesson.id, platformKey);
+    if (project) {
+        const code = project.code;
+        const robotCode = platformKey === 'gears' && code && /ev3dev2/.test(code.source);
+        guide = {
+            ...guide, title: project.title, goal: project.goal,
+            capability: robotCode ? 'Lập trình và kiểm tra robot 3D GearsBot bằng Python ev3dev2; không phải firmware VEX hoặc SPIKE.' : guide.capability,
+            setupSteps: [...project.prerequisites, ...project.materials.map(item => 'Chuẩn bị: ' + item)],
+            steps: project.steps.map(step => `${step.title}. ${step.instruction} Kiểm tra: ${step.check}`),
+            expected: project.checks.map(check => `${check.action} → ${check.expected}`),
+            troubleshooting: project.troubleshooting.map(issue => `${issue.symptom}: ${issue.fix}`),
+            evidence: project.deliverables,
+            codeExamples: code ? [{id: 'main', label: code.language + ' · chương trình bài thực hành', lang: code.language, code: code.source, extension: code.extension}] : guide.codeExamples,
+            comparison: {mission: project.reflection, measurements: project.checks.map(check => check.expected), limit: robotCode ? 'Đối chiếu lệnh, vị trí, cảm biến và lỗi trong cùng robot/sân mô phỏng; kết quả không thay phép thử kit thật.' : guide.comparison.limit},
+        };
+    }
     const workflow = getLabWorkflow(platformKey);
     return {
         ...guide,
+        project,
+        learningPath: getLabLearningPath(courseId, platformKey),
         saveSteps: workflow.saveSteps,
         reopenSteps: workflow.reopenSteps,
         finishCheck: guide.expected.slice(0, 2),

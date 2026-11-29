@@ -66,12 +66,25 @@ describe('Authoritative site labs and owner learning context', () => {
   it('includes approved lesson/lab content but never the hidden answer or solution fields', () => {
     const context = siteLessonContext('arduino', 'led', 'avr');
     expect(context.lesson).toBe('Mạch kín và LED');
-    expect(context.goal).toContain('điện trở');
+    expect(context.practiceProject?.id).toBe('p1');
+    expect(context.code).toContain('LED_BUILTIN');
     expect(context.labs.selectedPlatformKey).toBe('avr');
     expect(context).not.toHaveProperty('answer');
     expect(context).not.toHaveProperty('solution');
     expect(context).not.toHaveProperty('opts');
     expect(() => siteLessonContext('microbit', 'led')).toThrow();
+  });
+
+  it('uses the active lab project code and never attaches Arduino code to a circuit-only project', () => {
+    const microbit = siteLessonContext('microbit', 'project', 'python');
+    expect(microbit.code).toContain('active');
+    expect(microbit.code).toContain('running_time');
+    const circuit = siteLessonContext('arduino', 'led', 'circuit');
+    expect(circuit.code).toBe('');
+    expect(circuit.practiceProject?.steps.length).toBeGreaterThanOrEqual(7);
+    expect(circuit.practiceProject?.checks.length).toBeGreaterThanOrEqual(3);
+    expect(circuit).not.toHaveProperty('answer');
+    expect(circuit).not.toHaveProperty('solution');
   });
 
   it('loads only the authenticated owner and exposes relevant saved journals, scores and activity', async () => {
