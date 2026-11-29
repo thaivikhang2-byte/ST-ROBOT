@@ -49,7 +49,7 @@ Các kiểm thử trình duyệt chặn iframe bên ngoài và dùng phản hồ
 
 ## Hướng dẫn theo nền tảng và AI nổi
 
-Trang học dùng `PlatformGuides.js` để chọn nhiệm vụ, các bước chuẩn bị, cách chạy, kết quả dự kiến, xử lý lỗi và mã theo khóa/bài/nền tảng. Có 78 hoạt động trên bảy công cụ. Python Editor dùng MicroPython; GearsBot dùng API ev3dev2 hoặc Python tính toán đúng theo nhãn. Wokwi mở editor đầy đủ ở tab riêng; Scratch/Arcade sample player không còn trong lựa chọn. Mô hình và mô phỏng mạch không chạy mã có hướng dẫn thao tác riêng.
+Trang học dùng `PlatformGuides.js` để chọn nhiệm vụ, các bước chuẩn bị, cách chạy, kết quả dự kiến, xử lý lỗi và mã theo khóa/bài/nền tảng. Có 78 hoạt động trên bảy công cụ. Python Editor dùng MicroPython; GearsBot dùng API ev3dev2 hoặc Python tính toán đúng theo nhãn. Wokwi nạp trang dự án/editor trong khung và giữ nút mở riêng tùy chọn; liên kết dự án đã lưu có thể mở ngay trong lab. Scratch/Arcade sample player không còn trong lựa chọn. Mô hình và mô phỏng mạch không chạy mã có hướng dẫn thao tác riêng. Phạm vi kiểm chứng editor bên ngoài được ghi tại [Lab integrations](lab-platforms.md).
 
 Mỗi bài có giải thích nhập môn, ví von kèm giới hạn, thuật ngữ, một trường hợp làm từng bước, câu hỏi tự giải thích và ba mức đọc. Mức đọc do học sinh tự chọn và được nhớ trên trình duyệt. Các nội dung này cũng có trong PDF; chương trình, câu hỏi và đáp án cũ được giữ nguyên.
 

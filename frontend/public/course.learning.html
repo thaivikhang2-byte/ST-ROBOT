@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="../src/assets/css/components.css?v=guided-learning-v15">
   <link rel="stylesheet" href="../src/vendor/katex/katex.min.css?v=ai-render-v14">
   <link rel="stylesheet" href="../src/assets/css/ai-message.css?v=ai-render-v14">
-  <link rel="stylesheet" href="../src/assets/css/pages/selfstudy.css?v=lab-files-v2">
+  <link rel="stylesheet" href="../src/assets/css/pages/selfstudy.css?v=lab-embed-v3">
   <link rel="stylesheet" href="../src/assets/css/floating-tutor.css?v=workspace-v16">
   <link rel="stylesheet" href="../src/assets/css/tutor-attachments.css?v=screen-region-v2">
   <link rel="stylesheet" href="../src/modules/learning/learning-theory.css?v=workspace-v16">
@@ -136,13 +136,13 @@
   <dialog id="microbitResetDialog" class="dialog" aria-labelledby="microbitResetTitle"><div class="dialog-body"><h2 id="microbitResetTitle">Nạp lại mã mẫu của bài này?</h2><p>Mã đã chỉnh sửa của bài đang mở sẽ được thay bằng mã mẫu. Hãy tải bản cần giữ trước khi tiếp tục. Dự án của các bài khác được giữ nguyên.</p></div><div class="dialog-foot"><button id="microbitCancelReset" type="button" class="btn" onclick="document.getElementById('microbitResetDialog').close()">Giữ mã hiện tại</button><button id="microbitConfirmReset" type="button" class="btn btn--primary" onclick="resetMicrobitSource()">Nạp mã mẫu</button></div></dialog>
   <script type="module" src="../src/app.js?v=ai-spending-v1"></script>
   <script type="module">import { MicrobitEditorBridge } from '../src/modules/learning/MicrobitEditorBridge.js?v=account-sync-v1'; window.STROBOT_MICROBIT_BRIDGE = MicrobitEditorBridge;</script>
-<script type="module">import { mountLessonBench } from '../src/modules/learning/LessonBench.js?v=guided-learning-v15'; import * as portfolio from '../src/modules/learning/PracticePortfolio.js?v=lab-files-v2'; window.STROBOT_MOUNT_LESSON_BENCH=mountLessonBench; window.STROBOT_PRACTICE_PORTFOLIO=portfolio;</script>
-<script type="module">import { LabWorkspacePanel } from '../src/modules/learning/LabWorkspace.js?v=lab-files-v2'; import { LabFileStore } from '../src/services/LabFileStore.js?v=lab-files-v2'; window.STROBOT_LAB_WORKSPACE=LabWorkspacePanel; window.STROBOT_LAB_FILE_STORE=LabFileStore;</script>
-<script type="module">import { getPlatformGuide } from '../src/modules/learning/PlatformGuides.js?v=lab-files-v2'; window.STROBOT_PLATFORM_GUIDE=getPlatformGuide;</script>
+<script type="module">import { mountLessonBench } from '../src/modules/learning/LessonBench.js?v=guided-learning-v15'; import * as portfolio from '../src/modules/learning/PracticePortfolio.js?v=lab-embed-v3'; window.STROBOT_MOUNT_LESSON_BENCH=mountLessonBench; window.STROBOT_PRACTICE_PORTFOLIO=portfolio;</script>
+<script type="module">import { LabWorkspacePanel } from '../src/modules/learning/LabWorkspace.js?v=lab-embed-v3'; import { LabFileStore } from '../src/services/LabFileStore.js?v=lab-files-v2'; window.STROBOT_LAB_WORKSPACE=LabWorkspacePanel; window.STROBOT_LAB_FILE_STORE=LabFileStore;</script>
+<script type="module">import { getPlatformGuide } from '../src/modules/learning/PlatformGuides.js?v=lab-embed-v3'; window.STROBOT_PLATFORM_GUIDE=getPlatformGuide;</script>
 <script src="../src/data/curriculum.js?v=workspace-v16"></script>
 <script src="../src/data/lesson-pdfs.js?v=workspace-v16"></script>
-<script id="lab-platform-data" data-lab-version="518ab60d4cdb">
-// Platform URLs use provider-supported embed modes.
+<script id="lab-platform-data" data-lab-version="38eae86c2a95">
+// Simulator/editor URLs are loaded directly; external links remain optional.
 // The micro:bit editor uses the official controller protocol for editable projects.
 window.STROBOT_LAB_PLATFORMS = {
     "circuit": {
@@ -182,11 +182,12 @@ window.STROBOT_LAB_PLATFORMS = {
     },
     "wokwi": {
         "name": "Wokwi · Arduino Uno",
-        "mode": "external",
-        "languages": "Arduino C/C++ · editor ở tab riêng",
+        "mode": "embed",
+        "languages": "Arduino C/C++ · Soạn mã · Lắp mạch · Mô phỏng",
         "url": "https://wokwi.com/projects/322062421191557714",
+        "embedUrl": "https://wokwi.com/projects/322062421191557714",
         "sourceUrl": "https://docs.wokwi.com/",
-        "embedSupport": "official",
+        "embedSupport": "project-page",
         "externalUrl": "https://wokwi.com/projects/322062421191557714"
     },
     "phet": {
@@ -240,7 +241,7 @@ const STORAGE='strobot.original.course.v3';let state={},learningStorage=null,lea
 const qs=new URLSearchParams(location.search),aliases={vex:'vex-iq',vexiq:'vex-iq',vexcode:'vex-vr',vexvr:'vex-vr',spike:'lego-spike',lego:'lego-spike','micro:bit':'microbit',arduino_uno:'arduino'};
 let requested=(qs.get('course')||qs.get('courseId')||qs.get('khoa')||location.hash.slice(1)||'').toLowerCase();requested=aliases[requested]||requested;
 let course=COURSES.find(c=>c.id===requested)||COURSES.find(c=>c.id===state.last)||COURSES[0],currentLessonIndex=0,pdfURL=null,frameKey='',busy=false;
-let microbitEditor=null,localBench=null,pendingImport=null,labNeedsStart=true,activePlatformGuide=null;
+let microbitEditor=null,localBench=null,pendingImport=null,labNeedsStart=true,activePlatformGuide=null,activeLabUrl='',activeLabScope='';
 let learnerSnapshotKeys=[];let learningLevel='beginner',workspaceReady=false,labWorkspace=null,navigationTouched=false;
 function writableWorkspace(){return workspaceReady&&learningStorage&&learningStorage.ownerId===learnerSyncService?.ownerId}
 function currentWorkspaceContext(){return {ownerId:learningStorage?.ownerId||null,accountLabel:learnerSyncService?.user?.email||'',courseId:course.id,lessonId:lesson().id,platformKey:frameKey||defaultLabKey(),platformName:labs[frameKey||defaultLabKey()]?.name||'Bài làm'}}
@@ -261,6 +262,7 @@ async function initPage(){
   fileStore:new window.STROBOT_LAB_FILE_STORE(),
   isCurrent:matchesWorkspace,getSyncStatus:()=>learnerSyncService?.status,
   readEditorSource:()=>microbitEditor?.getSource(),
+  onOpenProject:openLabProject,
   readExperiment:context=>{
    if(context.platformKey!=='local'||!matchesWorkspace(context)||!record().modelEvidence?.summary)return null;
    const evidence=record().modelEvidence;
@@ -292,7 +294,7 @@ async function initPage(){
   try{const level=learningStorage?.getItem('strobot.learning.level.v1');if(['beginner','intermediate','advanced'].includes(level))learningLevel=level}catch{}
   workspaceReady=true;$('learningLevel').value=learningLevel;$('courseSelect').value=course.id;refreshOwnedView();
   document.addEventListener('strobot:sync-status',event=>{$('saveNotice').textContent=event.detail.message;labWorkspace?.updateStatus()});
-  document.addEventListener('strobot:learner-scope-changed',()=>{workspaceReady=false;microbitEditor?.destroy();microbitEditor=null;localBench?.destroy();localBench=null;labWorkspace?.destroy();$('labWorkspace').replaceChildren();$('frameHost').replaceChildren();$('localLab').replaceChildren();state={};pendingImport=null;for(const id of ['journal','prediction','observation','explanation','transfer','projectUrl'])$(id).value='';$('portfolioImportDialog').close();$('microbitResetDialog').close();setPrivateControls();renderLessons();location.reload()});
+  document.addEventListener('strobot:learner-scope-changed',()=>{workspaceReady=false;microbitEditor?.destroy();microbitEditor=null;localBench?.destroy();localBench=null;labWorkspace?.destroy();$('labWorkspace').replaceChildren();$('frameHost').replaceChildren();$('localLab').replaceChildren();activeLabUrl='';activeLabScope='';$('labExternalBtn').removeAttribute('href');$('labExternalBtn').setAttribute('aria-disabled','true');state={};pendingImport=null;for(const id of ['journal','prediction','observation','explanation','transfer','projectUrl'])$(id).value='';$('portfolioImportDialog').close();$('microbitResetDialog').close();setPrivateControls();renderLessons();location.reload()});
   document.addEventListener('strobot:learner-data-updated',()=>{if(!writableWorkspace()||tabEditConflict)return;try{const fresh=JSON.parse(learningStorage?.getItem(STORAGE)||'{}');if(fresh&&typeof fresh==='object'&&!Array.isArray(fresh)){state=fresh;refreshOwnedView()}}catch{}});
   $('saveNotice').textContent=learnerSyncService.status.message;toast('');
  }catch{setPrivateControls();toast('Chưa mở được hồ sơ học tập. Bạn vẫn có thể đọc bài; tải lại trang để thử kết nối.')}
@@ -354,7 +356,7 @@ function renderPlatformGuide(key){
  const update=()=>{const selected=examples.find(example=>example.id===selector.value)||examples[0];$('sampleCodeBox').textContent=selected?.code||'';$('codeLangLabel').textContent=selected?.lang||'';$('codeEnvironmentNote').textContent='Mã này dành cho '+labs[key].name+'. Làm theo phần chuẩn bị và chạy thử trên đúng nền tảng trước khi thay đổi.'};
  selector.onchange=update;if(examples[0])selector.value=examples[0].id;update();
 }
-function courseLabKeys() { return (window.STROBOT_COURSE_LABS[course.id] || ['local']).filter(key=>key==='local'||canEmbedPlatform(labs[key])||(labs[key]?.mode==='external'&&/^https:\/\//.test(labs[key].externalUrl||labs[key].url||''))); }
+function courseLabKeys() { return (window.STROBOT_COURSE_LABS[course.id] || ['local']).filter(key=>key==='local'||canEmbedPlatform(labs[key])); }
 function renderLabButtons() {
  $('labButtons').replaceChildren(...courseLabKeys().map(key=>{
   const button=document.createElement('button');
@@ -384,47 +386,61 @@ function defaultLabKey() {
  return course.lab;
 }
 function canEmbedPlatform(cfg) {
- return cfg?.mode==='embed' && ['existing','official'].includes(cfg.embedSupport)
+ return cfg?.mode==='embed' && ['existing','official','project-page'].includes(cfg.embedSupport)
   && /^https:\/\//.test(cfg.embedUrl||cfg.url||'');
 }
-function selectLabPlatform(key) {
+function wokwiProjectUrl(rawUrl) {
+ let url;try{url=new URL(rawUrl)}catch{throw Error('Nhập liên kết dự án Wokwi dạng https://wokwi.com/projects/… trước khi mở.')}
+ const match=url.pathname.match(/^\/projects\/(\d+)\/?$/);
+ if(url.protocol!=='https:'||url.hostname!=='wokwi.com'||url.port||url.username||url.password||!match)throw Error('Chỉ mở liên kết dự án https://wokwi.com/projects/… có mã số. Không dùng liên kết nhúng hoặc trang tạo dự án.');
+ return 'https://wokwi.com/projects/'+match[1];
+}
+function openLabProject(context,rawUrl) {
+ if(context?.platformKey!=='wokwi'||!context.ownerId||!matchesWorkspace(context))throw Error('Đăng nhập và mở đúng bài trước khi mở dự án đã lưu.');
+ const projectUrl=wokwiProjectUrl(rawUrl);
+ if(labWorkspace?.dirty&&!labWorkspace.persist())throw Error('Chưa lưu được bản đang nhập. Giữ lại bài làm rồi thử mở dự án lần nữa.');
+ selectLabPlatform('wokwi',{projectUrl});
+ $('frameHost').scrollIntoView({block:'start',behavior:'smooth'});
+}
+function selectLabPlatform(key,{projectUrl,reload=false}={}) {
+ if(!courseLabKeys().includes(key)||!labs[key])key='local';
+ const scope=[learningStorage?.ownerId||'@guest',course.id,lesson().id,key].join('|');
+ // Clicking the active choice must not discard an editor's unsaved code/circuit.
+ if(!reload&&!projectUrl&&frameKey===key&&activeLabScope===scope&&(key==='local'?!$('localLab').hidden:$('practiceFrame')))return;
  flushWorkspace();navigationTouched=true;
  microbitEditor?.destroy();microbitEditor=null;
  $('microbitEditorTools').hidden=true;
- if(!courseLabKeys().includes(key)||!labs[key])key='local';
- frameKey=key;renderWorkspace();
+ frameKey=key;activeLabScope=scope;renderWorkspace();
  const cfg=labs[key];renderPlatformGuide(key);
+ activeLabUrl=cfg.embedUrl||cfg.url||'';
+ if(key==='wokwi'&&writableWorkspace()){
+  const savedUrl=projectUrl||record().labWork?.wokwi?.projectUrl;
+  if(savedUrl){try{activeLabUrl=wokwiProjectUrl(savedUrl)}catch{/* Keep legacy links readable without loading another origin into the editor. */}}
+ }
  $('frameHost').replaceChildren();
  $('localLab').hidden=key!=='local';
  document.querySelectorAll('#labButtons button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.labKey===key)));
  $('labBoxTitle').textContent=key==='local'?'Bàn thí nghiệm: '+lesson().title:cfg.name;
  const external=$('labExternalBtn');
+ external.removeAttribute('aria-disabled');
  if(key==='local') {
   const url=new URL(location.href);
   url.searchParams.set('course',course.id);url.searchParams.set('lesson',lesson().id);
   url.searchParams.set('view','lab');url.searchParams.set('lab','local');url.hash='';
   external.href=url.href;
- } else external.href=cfg.externalUrl||cfg.url;
+ } else external.href=key==='wokwi'?activeLabUrl:(cfg.externalUrl||cfg.url);
  external.setAttribute('aria-label','Mở '+cfg.name+' ở tab ngoài');
  $('labReloadBtn').hidden=!canEmbedPlatform(cfg);
  $('labFullscreenBtn').hidden=!canEmbedPlatform(cfg);
  $('platformHelp').textContent=key==='local'?'Bàn mô hình hoạt động ngay trong web: thay đầu vào để kiểm tra quy tắc của bài. Mã Python/C++ được chạy ở editor tương ứng.':'Lưu hoặc tải dự án trong editor của nền tảng này. Bài thực hành và ghi chép bên dưới gắn với tài khoản khi bạn đã đăng nhập. Nếu khung tải chậm, dùng “Tải lại khung”, “Mở riêng” hoặc chọn bàn mô hình để tiếp tục kiểm tra kiến thức.';
  if(cfg.mode==='local')return;
- if(cfg.mode==='external'){
-  const card=document.createElement('section');card.className='lab-editor-launch';
-  const title=document.createElement('h3');title.textContent='Mở editor Wokwi để sửa cả mã và sơ đồ';
-  const description=document.createElement('p');description.textContent='Trong editor, tạo bản dự án của bạn rồi làm theo hướng dẫn ở trên. Trở lại bài học để lưu liên kết, sketch.ino và diagram.json vào tài khoản ST-Robot.';
-  const link=document.createElement('a');link.className='btn btn--primary';link.href=cfg.externalUrl||cfg.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Mở editor Wokwi ↗';
-  card.append(title,description,link);$('frameHost').append(card);
-  $('platformHelp').textContent='Wokwi mở ở tab riêng với đầy đủ phần soạn mã và lắp mạch. Tài khoản Wokwi được quản lý riêng.';
-  return;
- }
+ if(key==='wokwi')$('platformHelp').textContent='Làm bài trong khung Wokwi bên dưới; có thể mở riêng khi cần màn hình rộng. Sau khi sửa, lưu liên kết dự án và thêm tệp mã, sơ đồ vào phần Lưu bài thực hành. Đăng nhập Wokwi chỉ cần khi dùng kho dự án của Wokwi.';
  if(cfg.controller==='microbit-python'&&!writableWorkspace()){$('platformHelp').textContent='Đang mở đúng hồ sơ của bạn trước khi nạp mã Python. Bạn có thể đọc bài và xem nhiệm vụ trong lúc chờ.';return;}
  if(!canEmbedPlatform(cfg))return;
  const f=document.createElement('iframe');
- f.title=cfg.name;f.src=cfg.embedUrl||cfg.url;
+ f.title=cfg.name;f.src=activeLabUrl;
  f.allow=cfg.controller==='microbit-python'?'fullscreen; clipboard-write; autoplay; microphone; usb':'fullscreen; clipboard-write';
- if(cfg.embedSupport!=='existing')f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-pointer-lock');
+ if(cfg.embedSupport!=='existing')f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-pointer-lock'+(key==='wokwi'?' allow-popups allow-popups-to-escape-sandbox':''));
  f.referrerPolicy='strict-origin-when-cross-origin';f.loading='lazy';f.allowFullscreen=true;f.id='practiceFrame';
  f.addEventListener('error',()=>{if(frameKey===key)$('platformHelp').textContent='Khung lab tải chưa thành công. Dùng nút tải lại, mở riêng hoặc chọn bàn mô hình để tiếp tục.';});
  $('frameHost').append(f);
@@ -442,8 +458,8 @@ function selectLabPlatform(key) {
  }
 }
 function downloadMicrobitSource(){const code=microbitEditor?.getSource();if(typeof code==='string')downloadBlob(new Blob([code],{type:'text/x-python;charset=utf-8'}),'microbit-'+lesson().id+'.py')}
-function resetMicrobitSource(){if(!writableWorkspace())return;if(microbitEditor?.clearSavedProject()){document.getElementById('microbitResetDialog').close();selectLabPlatform('python')}}
-function reloadLabFrame() { if(canEmbedPlatform(labs[frameKey]))selectLabPlatform(frameKey); }
+function resetMicrobitSource(){if(!writableWorkspace())return;if(microbitEditor?.clearSavedProject()){document.getElementById('microbitResetDialog').close();selectLabPlatform('python',{reload:true})}}
+function reloadLabFrame() { if(canEmbedPlatform(labs[frameKey]))selectLabPlatform(frameKey,{reload:true,...(frameKey==='wokwi'?{projectUrl:activeLabUrl}:{})}); }
 function fullscreenLabFrame() {
  const frame=$('practiceFrame');
  if(frame?.requestFullscreen)frame.requestFullscreen().catch(()=>toast('Dùng nút mở lab ở tab riêng để xem trên cửa sổ rộng hơn.'));
@@ -495,7 +511,7 @@ window.addEventListener('DOMContentLoaded',initPage);
 
 <script type="module">
 import { aiClient, AI_SERVICE_ORIGIN, AI_PROVIDER_CODES, AI_ACCOUNT_CODES } from '../src/services/AiService.js?v=ai-spending-v1';
-import { buildTutorLearningContext } from '../src/services/TutorLearningContext.js?v=lab-files-v2';
+import { buildTutorLearningContext } from '../src/services/TutorLearningContext.js?v=lab-embed-v3';
 import { createFloatingTutor } from '../src/modules/learning/FloatingTutor.js?v=workspace-v16';
 import { createTutorAttachments } from '../src/modules/learning/TutorAttachments.js?v=screen-region-v2';
 import { renderAiMessage } from '../src/services/AiMessageRenderer.js?v=ai-render-v14';

@@ -27,8 +27,8 @@ export const siteLabPlatforms: Record<string, { name: string; mode: string; lang
   },
   "wokwi": {
     "name": "Wokwi · Arduino Uno",
-    "mode": "external",
-    "languages": "Arduino C/C++ · editor ở tab riêng",
+    "mode": "embed",
+    "languages": "Arduino C/C++ · Soạn mã · Lắp mạch · Mô phỏng",
     "url": "https://wokwi.com/projects/322062421191557714",
     "externalUrl": "https://wokwi.com/projects/322062421191557714"
   },

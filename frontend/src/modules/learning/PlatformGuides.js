@@ -1,6 +1,6 @@
-import {getArduinoGuide} from './guides/ArduinoGuides.js?v=lab-files-v2';
+import {getArduinoGuide} from './guides/ArduinoGuides.js?v=lab-embed-v3';
 import {getLocalGuide} from './guides/LocalGuides.js';
-import {getLabWorkflow} from './LabPlatformWorkflows.js?v=lab-files-v2';
+import {getLabWorkflow} from './LabPlatformWorkflows.js?v=lab-embed-v3';
 
 // These are the choices in lab-platforms.js, not a claim of hardware compatibility.
 const OFFERED = {
@@ -231,7 +231,7 @@ function gearsGuide(courseId, lesson) {
         steps: GEARS_STEPS[courseId][lesson.id],
         expected: GEARS_RESULTS[lesson.id],
         evidence: [arithmetic ? 'Lưu mã, tham số đầu vào và các dòng console; chỉ ra giá trị tính từ giả thiết, không gọi là số đo robot.' : 'Lưu profile robot/sân, tham số, console và ảnh tư thế trước/sau; ghi Reset, số lượt và lỗi gặp.'],
-        troubleshooting: arithmetic ? ['Không có chuyển động là đúng với mẫu tính toán. Xem console; chạy lại sau khi sửa dữ liệu đầu vào.', 'BFS/DFS no_path khác hết ngân sách; giữ nguyên lý do dừng trong bảng kết quả.'] : ['Lỗi cổng/cảm biến: chọn đúng profile robot và Reset; Cage Bot có siêu âm in4, khác singleFollower INPUT_2.', 'Motor timeout hoặc stalled: Stop, kiểm tra vật cản/mốc tay chắn rồi mới Reset. Không bỏ finally dừng motor để ép chương trình tiếp tục.', 'Màu CHECK: kiểm tra hộp ở ngang cảm biến và trong vùng ≤ 3 cm; màu được đo khác nhãn bạn kỳ vọng. Ghi CHECK thành kết quả thử.'],
+        troubleshooting: arithmetic ? ['Không có chuyển động là đúng với mẫu tính toán. Xem console; chạy lại sau khi sửa dữ liệu đầu vào.', 'BFS/DFS no_path khác hết ngân sách; giữ nguyên lý do dừng trong bảng kết quả.'] : ['Lỗi cổng/cảm biến: chọn đúng profile robot và Reset; Cage Bot có siêu âm in4, khác singleFollower INPUT_2.', 'Motor timeout hoặc stalled: Stop, kiểm tra vật cản/mốc tay chắn rồi mới Reset. Không bỏ finally dừng motor để ép chương trình tiếp tục.', 'Màu CHECK: kiểm tra hộp ở ngang cảm biến và trong vùng ≤ 3 cm; màu được đo khác nhãn bạn kỳ vọng. Ghi CHECK thành kết quả thử.', 'Sân mở lại thiếu ảnh nền hoặc bản đồ: tải ảnh gốc trong bài đã lưu rồi chọn lại ảnh trong cấu hình sân. Gói ZIP và tệp sân .json không chứa ảnh tải từ máy.'],
         codeExamples: [{id: 'main', label: arithmetic ? 'Python 3 · phân tích trong console' : 'GearsBot · ev3dev2 Python', lang: arithmetic ? 'Python 3' : 'Python · ev3dev2', code: lesson.code, extension: 'py'}],
         comparison: {mission: `Đối chiếu “${lesson.title}” với Bàn thí nghiệm của cùng bài.`, measurements: GEARS_RESULTS[lesson.id], limit: arithmetic ? 'So cùng dữ liệu và quy ước số học. Không dùng giây chi phí khai báo để kết luận tốc độ robot.' : cage ? 'So quy tắc nhận vật/trạng thái và số chu kỳ; Cage Bot không tự chứng minh cơ cấu SPIKE phân vật đúng ngăn hay có bộ truyền 12:36.' : 'So thứ tự lệnh/ngưỡng/trạng thái logic; một ô lưới là quy ước. GPS, encoder, quán tính và va chạm chỉ có trong phép thử robot.'}
     };

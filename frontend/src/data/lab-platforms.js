@@ -1,4 +1,4 @@
-// Platform URLs use provider-supported embed modes.
+// Simulator/editor URLs are loaded directly; external links remain optional.
 // The micro:bit editor uses the official controller protocol for editable projects.
 window.STROBOT_LAB_PLATFORMS = {
     "circuit": {
@@ -38,11 +38,12 @@ window.STROBOT_LAB_PLATFORMS = {
     },
     "wokwi": {
         "name": "Wokwi · Arduino Uno",
-        "mode": "external",
-        "languages": "Arduino C/C++ · editor ở tab riêng",
+        "mode": "embed",
+        "languages": "Arduino C/C++ · Soạn mã · Lắp mạch · Mô phỏng",
         "url": "https://wokwi.com/projects/322062421191557714",
+        "embedUrl": "https://wokwi.com/projects/322062421191557714",
         "sourceUrl": "https://docs.wokwi.com/",
-        "embedSupport": "official",
+        "embedSupport": "project-page",
         "externalUrl": "https://wokwi.com/projects/322062421191557714"
     },
     "phet": {

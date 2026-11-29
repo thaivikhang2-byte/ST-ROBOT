@@ -215,8 +215,6 @@ body.learning-page { height:100dvh; overflow:hidden; }
 #sampleCodeActions select { width:auto;max-width:100%; }
 #practiceFrame { height:clamp(480px,72dvh,720px); }
 #practiceMission,#frameHost,#localLab,#labWorkspace,#assessment { scroll-margin-top:72px; }
-.lab-editor-launch { padding:24px;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface); }
-.lab-editor-launch p { max-width:68ch; }
 .lab-work-method { font-weight:600;color:var(--color-primary); }
 #labWorkSaveSteps { padding-left:22px;margin-bottom:20px; }
 #labWorkSaveSteps li { margin:8px 0; }
@@ -233,7 +231,6 @@ body.learning-page { height:100dvh; overflow:hidden; }
  .practice-roadmap { grid-template-columns:repeat(2,minmax(0,1fr));position:static; }
  .practice-instructions { grid-template-columns:minmax(0,1fr);gap:8px; }
  #practiceFrame { height:clamp(460px,70dvh,640px); }
- .lab-editor-launch { padding:18px; }
 }
 
 /* Saved work is chosen from a file list before any content is loaded. */

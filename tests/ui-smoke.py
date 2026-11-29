@@ -20,6 +20,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--base', default='http://127.0.0.1:8000')
 parser.add_argument('--output', default='/tmp/strobot-ui-smoke-results.json')
 parser.add_argument('--chromium', default='/usr/bin/chromium')
+parser.add_argument('--only', default='', help='Run only groups whose name contains this text')
 args = parser.parse_args()
 BASE = args.base.rstrip('/')
 PUBLIC = BASE + '/frontend/public/'
@@ -177,6 +178,8 @@ def check_learning_guide(page, lesson_data):
 
 
 def checked(name, fn):
+    if args.only and args.only.casefold() not in name.casefold():
+        return
     previous_errors = len(page_errors)
     try:
         details = fn()
@@ -196,6 +199,7 @@ def checked(name, fn):
         fixtures['stale_registry'] = None
         fixtures['frame_urls'] = set()
         fixtures['popup_urls'] = set()
+        fixtures['legacy_ai'] = False
         held = fixtures.get('held_tutor')
         if held is not None:
             try:
@@ -214,12 +218,21 @@ with sync_playwright() as p:
 
     # One route handler owns every request. Fixture state changes between groups;
     # page/context fallback layers can otherwise race during iframe replacement.
-    fixtures = {'stale_registry': None, 'stale_registry_requests': [], 'frame_urls': set(), 'popup_urls': set()}
+    fixtures = {'stale_registry': None, 'stale_registry_requests': [], 'frame_urls': set(), 'popup_urls': set(), 'legacy_ai': False}
 
     def route_request(route):
         request = route.request
         parsed = urlparse(request.url)
         request_url = request.url.split('#', 1)[0]
+        if fixtures['legacy_ai'] and parsed.path.endswith('/src/config/backend.config.js'):
+            # These legacy UI checks deliberately model an unmanaged deployment.
+            # Production's configured-account auth gate and disabled legacy API
+            # remain unchanged; no live server or provider is involved.
+            route.fulfill(status=200, content_type='text/javascript', body='''
+                export const BACKEND_CONFIG = Object.freeze({apiBaseUrl: ''});
+                export function resolveBackendUrl() { return ''; }
+            ''')
+            return
         if fixtures['stale_registry'] is not None and parsed.path.endswith('/src/data/lab-platforms.js'):
             fixtures['stale_registry_requests'].append(request.url)
             route.fulfill(status=200, content_type='text/javascript', body=fixtures['stale_registry'])
@@ -228,15 +241,17 @@ with sync_playwright() as p:
             route.fulfill(status=200, content_type='text/html', body='<html><title>Full-page lab fixture</title><body>Lab</body></html>')
             return
         if request.resource_type == 'document' and request_url in fixtures['frame_urls']:
-            route.fulfill(status=200, content_type='text/html', body='<html><title>Lab integration fixture</title><body><canvas id="labFixture"></canvas></body></html>')
+            route.fulfill(status=200, content_type='text/html', body='<html><title>Lab integration fixture</title><body><canvas id="labFixture"></canvas><textarea id="fixtureDraft" aria-label="Fixture editor draft"></textarea></body></html>')
             return
         if parsed.path == '/health' and f'{parsed.scheme}://{parsed.netloc}' == AI_ORIGIN:
+            require(fixtures['legacy_ai'], 'Legacy AI readiness called outside its explicit test fixture')
             require(request.method == 'GET', 'AI readiness must use GET without consuming an AI completion')
             health_requests.append(request.url)
             route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'},
-                          body=json.dumps({'ok': True, 'ai': {'keyConfigured': True, 'modelConfigured': True}}))
+                          body=json.dumps({'ok': True, 'ai': {'generationEnabled': True, 'keyConfigured': True, 'modelConfigured': True}}))
             return
         if parsed.path in ['/api/home-chat', '/api/tutor']:
+            require(fixtures['legacy_ai'], 'Legacy generation called outside its explicit test fixture')
             require(f'{parsed.scheme}://{parsed.netloc}' == AI_ORIGIN,
                     'Chat/tutor contacted the wrong AI service: ' + request.url)
             kind = 'home' if parsed.path.endswith('home-chat') else 'tutor'
@@ -612,6 +627,7 @@ with sync_playwright() as p:
     checked('beginner entry, optional readiness guidance and direct first-lesson links', registration)
 
     def home_ai():
+        fixtures['legacy_ai'] = True
         goto('index.html')
         page.locator('#chatTriggerBtn').click()
         expect(page.locator('#supportChatWindow')).to_be_visible()
@@ -635,7 +651,7 @@ with sync_playwright() as p:
         page.locator('#chatCloseBtn').click()
         expect(page.locator('#supportChatWindow')).to_be_hidden()
         reply_mode['home'] = 'ok'
-        return {'mocked_requests': len(home_requests) + 1, 'history': True, 'error_recovery': True}
+        return {'mocked_requests': len(home_requests) + 1, 'history': True, 'error_recovery': True, 'explicit_unmanaged_legacy_fixture': True}
 
     checked('home AI request, history, quick query, error recovery and closing', home_ai)
 
@@ -811,26 +827,41 @@ with sync_playwright() as p:
                     expect(page.locator('#localLab')).to_be_visible()
                     expect(page.locator('#practiceFrame')).to_have_count(0)
                     require(page.locator('#localLab .lesson-bench-output').inner_text().strip(), 'In-page lesson model did not mount')
-                elif cfg['mode'] == 'external':
-                    expect(page.locator('#practiceFrame')).to_have_count(0)
-                    expect(page.locator('.lab-editor-launch')).to_be_visible()
-                    expect(page.locator('.lab-editor-launch a')).to_have_attribute('href', cfg.get('externalUrl') or cfg['url'])
-                    expect(page.locator('#labReloadBtn')).to_be_hidden()
-                    expect(page.locator('#labFullscreenBtn')).to_be_hidden()
                 else:
+                    require(cfg['mode'] == 'embed', 'A practice platform only opens outside the lesson: ' + key)
                     frame = page.locator('#practiceFrame')
                     expect(frame).to_have_attribute('src', cfg.get('embedUrl') or cfg['url'])
                     expect(frame).to_have_attribute('title', cfg['name'])
                     expect(frame).to_have_attribute('allow', 'fullscreen; clipboard-write; autoplay; microphone; usb' if key == 'python' else 'fullscreen; clipboard-write')
+                    expect(page.locator('#labReloadBtn')).to_be_visible()
+                    expect(page.locator('#labFullscreenBtn')).to_be_visible()
+                    expect(page.locator('.lab-editor-launch')).to_have_count(0)
                     if key in original_urls:
                         require(frame.get_attribute('sandbox') is None, 'New restrictions changed the original iframe: ' + key)
                     else:
-                        require(cfg['embedSupport'] == 'official' and cfg['embedUrl'].startswith('https://'), 'New platform lacks official embed route')
+                        expected_support = 'project-page' if key == 'wokwi' else 'official'
+                        require(cfg['embedSupport'] == expected_support and cfg['embedUrl'].startswith('https://'), 'Missing platform iframe configuration: ' + key)
                         permissions = set((frame.get_attribute('sandbox') or '').split())
-                        require('allow-scripts' in permissions, 'Embedded simulator cannot execute')
-                        require(not permissions.intersection({'allow-popups', 'allow-popups-to-escape-sandbox', 'allow-top-navigation', 'allow-top-navigation-by-user-activation'}), 'New lab opens another tab or leaves the website')
+                        require({'allow-scripts', 'allow-same-origin', 'allow-downloads'} <= permissions, 'Embedded editor cannot run or export files')
+                        require(not permissions.intersection({'allow-top-navigation', 'allow-top-navigation-by-user-activation'}), 'Embedded lab can navigate away from the lesson')
+                        if key == 'wokwi':
+                            require({'allow-popups', 'allow-popups-to-escape-sandbox'} <= permissions, 'Native Wokwi login cannot open its sign-in window')
+                            require(urlparse(cfg['embedUrl']).path.startswith('/projects/'), 'Wokwi uses a shared player instead of the project editor')
+                        else:
+                            require(not permissions.intersection({'allow-popups', 'allow-popups-to-escape-sandbox'}), 'Unneeded popup permission for ' + key)
+                    draft = page.frame_locator('#practiceFrame').locator('#fixtureDraft')
+                    marker = course_id + '/' + key + '/unsaved-draft'
+                    draft.fill(marker)
+                    button.click()
+                    expect(draft).to_have_value(marker)
                     page.locator('#labReloadBtn').click()
                     expect(page.locator('#practiceFrame')).to_have_attribute('src', cfg.get('embedUrl') or cfg['url'])
+                    expect(draft).to_have_value('')
+                    if key == 'python':
+                        draft.fill('Reset must replace the current editor')
+                        page.evaluate('resetMicrobitSource()')
+                        expect(draft).to_have_value('')
+                        expect(page.locator('#practiceFrame')).to_have_attribute('src', cfg['embedUrl'])
                 checks += 1
             # Defaults must fit the new lesson's hardware, instead of retaining the last chosen platform.
             page.locator('#lessonList button').nth(1).click()
@@ -848,8 +879,8 @@ with sync_playwright() as p:
         expect(page.locator('#labButtons button[data-lab-key="wokwi"]')).to_have_count(0)
         page.evaluate('(cfg)=>{labs.wokwi=cfg;renderLabButtons()}', original)
         page.locator('#labButtons button[data-lab-key="wokwi"]').click()
-        expect(page.locator('.lab-editor-launch')).to_be_visible()
-        expect(page.locator('#practiceFrame')).to_have_count(0)
+        expect(page.locator('.lab-editor-launch')).to_have_count(0)
+        expect(page.locator('#practiceFrame')).to_have_attribute('src', original['embedUrl'])
         circuit = page.evaluate('JSON.parse(JSON.stringify(labs.circuit))')
         page.locator('#labButtons button[data-lab-key="circuit"]').click()
         page.locator('#practiceFrame').dispatch_event('error')
@@ -875,7 +906,7 @@ with sync_playwright() as p:
             mobile_layouts[course_id] = no_overflow()
         page.set_viewport_size({'width': 1440, 'height': 1000})
         fixtures['frame_urls'] = set()
-        return {'retained_original_platforms': 3, 'course_defaults_checked': 5, 'official_embed_additions': 2, 'full_external_editors': 1, 'retired_sample_players': ['scratch', 'arcade'], 'selections_checked': checks, 'optional_new_tab_links_checked': checks, 'popups': 0, 'transient_frame_error_preserves_provider_and_retry': True, 'manual_model_fallback_available': True, 'mobile_lab_layouts': mobile_layouts, 'live_provider_availability': 'not tested; iframe integration uses local fixtures'}
+        return {'retained_original_platforms': 3, 'course_defaults_checked': 5, 'official_embed_additions': 2, 'project_page_iframes': 1, 'external_only_platforms': 0, 'retired_sample_players': ['scratch', 'arcade'], 'selections_checked': checks, 'optional_new_tab_links_checked': checks, 'repeat_active_choice_keeps_unsaved_draft': True, 'explicit_reload_recreates_frame': True, 'popups': 0, 'transient_frame_error_preserves_provider_and_retry': True, 'manual_model_fallback_available': True, 'mobile_lab_layouts': mobile_layouts, 'live_provider_availability': 'not tested; iframe integration uses local fixtures'}
 
     checked('lab embeds, editable micro:bit configuration and optional new-tab links', lab_platforms)
 
@@ -895,8 +926,8 @@ with sync_playwright() as p:
             remote_tab.wait_for_load_state('domcontentloaded')
             expect(remote_tab).to_have_url(separate_url)
             require(remote_tab.evaluate('window.opener === null'), 'External lab can access the original tab')
-            expect(page.locator('#practiceFrame')).to_have_count(0)
-            expect(page.locator('.lab-editor-launch')).to_be_visible()
+            expect(page.locator('#practiceFrame')).to_have_attribute('src', embed_url)
+            expect(page.locator('.lab-editor-launch')).to_have_count(0)
             expect(page.locator('#labButtons button[data-lab-key="wokwi"]')).to_have_attribute('aria-pressed', 'true')
             remote_tab.close()
         finally:
@@ -918,9 +949,98 @@ with sync_playwright() as p:
         require(parse_qs(urlparse(local_url).query)['lesson'] == ['distance'], 'Local new tab changed the selected lesson')
         local_tab.close()
         expect(page.locator('#localLab')).to_be_visible()
-        return {'external_editor_new_tab': True, 'editor_launch_card_preserved': True, 'local_lab_course_and_lesson_preserved': True, 'opener_isolated': True, 'live_provider_calls': 0}
+        return {'optional_editor_new_tab': True, 'embedded_editor_preserved': True, 'local_lab_course_and_lesson_preserved': True, 'opener_isolated': True, 'live_provider_calls': 0}
 
     checked('explicit lab links open the full editor or same local lesson with opener isolation', optional_lab_tabs)
+
+    def saved_wokwi_project():
+        # Exercise the real host/panel boundary with an owner-bound memory store.
+        # Authentication and server ownership are covered by the product journey suite.
+        # Provider pages remain local fixtures; this is not a live Wokwi editor test.
+        goto('course.learning.html?course=arduino&lesson=distance')
+        page.locator('#tabBtnLab').click()
+        cfg = page.evaluate('labs.wokwi')
+        example = cfg.get('embedUrl') or cfg['url']
+        project = 'https://wokwi.com/projects/123456789'
+        fixtures['frame_urls'].update({example, project})
+        page.evaluate('''() => {
+            const values = new Map();
+            learningStorage = {
+                ownerId: 'lab-project-owner-a',
+                getItem: key => values.get(key) || null,
+                setItem: (key, value) => values.set(key, value)
+            };
+            learnerSyncService = {
+                ownerId: 'lab-project-owner-a', user: {email: 'lab-a@example.test'},
+                status: {status: 'synced', message: 'Fixture synchronized'},
+                hasTabDrafts: () => false, recordActivity: async () => ({recorded: true})
+            };
+            state = {}; workspaceReady = true;
+            selectLabPlatform('wokwi');
+        }''')
+        expect(page.locator('#labWorkProjectUrl')).to_be_visible()
+        expect(page.locator('#labWorkOpenProject')).to_be_enabled()
+        expect(page.locator('#practiceFrame')).to_have_attribute('src', example)
+        popups = []
+        on_popup = lambda popup: popups.append(popup)
+        page.on('popup', on_popup)
+        try:
+            page.locator('#labWorkProjectUrl').fill(project + '/?ignored=1#code')
+            page.locator('#labWorkOpenProject').click()
+            expect(page.locator('#practiceFrame')).to_have_attribute('src', project)
+            expect(page.locator('#labExternalBtn')).to_have_attribute('href', project)
+            page.locator('#labReloadBtn').click()
+            expect(page.locator('#practiceFrame')).to_have_attribute('src', project)
+            for invalid in [
+                'https://example.test/projects/123456789',
+                'https://wokwi.com.example.test/projects/123456789',
+                'https://someone@wokwi.com/projects/123456789',
+                'https://wokwi.com:8443/projects/123456789',
+                'http://wokwi.com/projects/123456789',
+                'https://wokwi.com/projects/new/arduino-uno',
+                'https://wokwi.com/share/embed/123456789'
+            ]:
+                page.locator('#labWorkProjectUrl').fill(invalid)
+                page.locator('#labWorkOpenProject').click()
+                expect(page.locator('#practiceFrame')).to_have_attribute('src', project)
+                expect(page.locator('#labExternalBtn')).to_have_attribute('href', project)
+                require(page.locator('#labWorkStatus').inner_text().strip(), 'Invalid project has no visible explanation')
+            # Restore valid persisted work, then prove both lesson and owner isolation.
+            page.locator('#labWorkProjectUrl').fill(project)
+            page.locator('#labWorkOpenProject').click()
+            page.locator('#lessonList button').nth(1).click()
+            page.locator('#tabBtnLab').click()
+            page.locator('#labButtons button[data-lab-key="wokwi"]').click()
+            expect(page.locator('#labWorkProjectUrl')).to_have_value('')
+            expect(page.locator('#practiceFrame')).to_have_attribute('src', example)
+            page.locator('#lessonList button').nth(2).click()
+            page.locator('#tabBtnLab').click()
+            page.locator('#labButtons button[data-lab-key="wokwi"]').click()
+            expect(page.locator('#labWorkProjectUrl')).to_have_value(project)
+            expect(page.locator('#practiceFrame')).to_have_attribute('src', project)
+            page.evaluate('''() => {
+                state = {}; learningStorage.ownerId = learnerSyncService.ownerId = 'lab-project-owner-b';
+                learnerSyncService.user = {email: 'lab-b@example.test'};
+                selectLabPlatform('wokwi');
+            }''')
+            expect(page.locator('#labWorkProjectUrl')).to_have_value('')
+            expect(page.locator('#practiceFrame')).to_have_attribute('src', example)
+            expect(page.locator('#labExternalBtn')).to_have_attribute('href', cfg.get('externalUrl') or cfg['url'])
+            page.evaluate('''() => {
+                state = {}; learningStorage.ownerId = learnerSyncService.ownerId = null;
+                learnerSyncService.user = null; selectLabPlatform('wokwi');
+            }''')
+            expect(page.locator('#labWorkOpenProject')).to_be_hidden()
+            expect(page.locator('#practiceFrame')).to_have_attribute('src', example)
+            require(not popups, 'Opening or restoring a saved project forced a separate tab')
+        finally:
+            page.remove_listener('popup', on_popup)
+        return {'saved_project_opens_in_place': True, 'reload_keeps_project': True,
+                'unsafe_or_player_urls_rejected': 7, 'lesson_and_owner_isolation': True,
+                'guest_private_controls_hidden': True, 'forced_popups': 0,
+                'live_provider_calls': 0}
+
+    checked('saved Wokwi project reopens inside the lesson with owner isolation', saved_wokwi_project)
 
     def persistence_pdf():
         goto('course.learning.html?course=arduino')
@@ -1036,6 +1156,7 @@ with sync_playwright() as p:
     checked('all course PDFs contain the current Vietnamese lesson content', curriculum_pdfs)
 
     def tutor_ai():
+        fixtures['legacy_ai'] = True
         goto('course.learning.html?course=microbit')
         expect(page.locator('#tutorPanel')).to_be_hidden()
         page.locator('#tutorLauncher').click()
@@ -1151,6 +1272,7 @@ with sync_playwright() as p:
         reqs = [x['data'] for x in api_requests if x['kind'] == 'tutor']
         require(reqs[-1]['history'] == [], 'Canceled tutor exchange leaked into the new session')
         return {'mocked_requests': len(reqs), 'lesson_context': True, 'history': True, 'reset': True, 'error_recovery': True,
+                'explicit_unmanaged_legacy_fixture': True,
                 'collapsed_private_diagnostics_and_copy': True, 'invalid_catalog_metadata_rejected': len(diagnostic_cases) - 4,
                 'cancellation_ignores_late_reply': True}
 
@@ -1185,6 +1307,8 @@ with sync_playwright() as p:
     checked('mobile menu, persistent theme and page overflow', mobile)
     browser.close()
 
+if not results:
+    parser.error('No test groups matched --only')
 summary = {'checks': results, 'passed': sum(r['status'] == 'passed' for r in results), 'failed': sum(r['status'] == 'failed' for r in results), 'external_hosts_blocked': sorted(blocked), 'uncaught_page_errors': page_errors, 'ai_requests_mocked': len(api_requests), 'health_requests_without_ai_calls': len(health_requests), 'ai_urls_verified': sorted({request['url'] for request in api_requests}), 'live_ai_requests': 0}
 pathlib.Path(args.output).write_text(json.dumps(summary, ensure_ascii=False, indent=2))
 print(json.dumps({'passed': summary['passed'], 'failed': summary['failed'], 'results': args.output}, ensure_ascii=False))

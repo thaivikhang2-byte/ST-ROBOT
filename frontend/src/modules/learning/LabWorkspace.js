@@ -1,5 +1,5 @@
 import { decodeLabFile, labFileExtension, normalizeLabFiles } from './LabArtifacts.js?v=lab-files-v2';
-import { getLabWorkflow } from './LabPlatformWorkflows.js?v=lab-files-v2';
+import { getLabWorkflow } from './LabPlatformWorkflows.js?v=lab-embed-v3';
 import { LabFileViewer } from './LabFileViewer.js?v=lab-files-v2';
 
 export const LAB_WORK_LIMITS = Object.freeze({ codeBytes: 32768, notes: 2000, projectUrl: 2048, fileName: 120 });
@@ -53,8 +53,8 @@ const element = (tag, text, className) => {
 };
 /** Records are written by the host's owner-bound course writer, never an external iframe/account. */
 export class LabWorkspacePanel {
-    constructor(host, { onSave, isCurrent, getSyncStatus, readEditorSource, readExperiment, fileStore } = {}) {
-        Object.assign(this, { host, onSave, isCurrent: isCurrent || (() => false), getSyncStatus: getSyncStatus || (() => ({})), readEditorSource, readExperiment, fileStore });
+    constructor(host, { onSave, isCurrent, getSyncStatus, readEditorSource, readExperiment, onOpenProject, fileStore } = {}) {
+        Object.assign(this, { host, onSave, isCurrent: isCurrent || (() => false), getSyncStatus: getSyncStatus || (() => ({})), readEditorSource, readExperiment, onOpenProject, fileStore });
         this.drafts = new Map(); this.files = []; this.fileOperation = 0; this.generation = 0; this.dirty = false; this.ready = false;
         this.remoteFiles = []; this.fileScopeEpoch = 0; this.remoteLimits = { fileBytes: 25 * 1024 * 1024, accountBytes: 250 * 1024 * 1024, filesPerLab: 50 };
         this.viewer = new LabFileViewer();
@@ -74,6 +74,12 @@ export class LabWorkspacePanel {
         this.notesLabel = field('Ghi chú để tiếp tục bài', this.notes);
         this.experiment = element('button', 'Nhận kết quả từ bàn thực hành'); this.experiment.id = 'labWorkExperiment'; this.experiment.type = 'button'; this.experiment.hidden = true; this.fieldset.append(this.experiment);
         this.url = element('input'); this.url.id = 'labWorkProjectUrl'; this.url.type = 'url'; this.url.maxLength = LAB_WORK_LIMITS.projectUrl; this.url.placeholder = 'https://wokwi.com/projects/…'; this.urlLabel = field('Liên kết dự án của bạn', this.url);
+        this.openProject = element('button', 'Mở dự án trong lab'); this.openProject.id = 'labWorkOpenProject'; this.openProject.type = 'button'; this.openProject.hidden = true; this.fieldset.append(this.openProject);
+        this.openProject.addEventListener('click', () => {
+            if (!this.ready || !this.isCurrent(this.context) || typeof this.onOpenProject !== 'function') return;
+            try { this.onOpenProject(this.context, this.url.value.trim()); }
+            catch (error) { this.status.textContent = error?.message || 'Chưa mở được dự án. Kiểm tra lại liên kết Wokwi.'; }
+        });
         this.privacy = element('p', 'ST-Robot lưu liên kết trong tài khoản của bạn. Quyền xem dự án ở nền tảng ngoài do bạn đặt; liên kết chia sẻ có thể công khai.', 'small'); this.privacy.hidden = true; this.fieldset.append(this.privacy);
         this.fileArea = element('div', undefined, 'lab-work-files');
         const fileLabel = element('label', 'Thêm tệp bài làm', 'portfolio-import');
@@ -157,6 +163,7 @@ export class LabWorkspacePanel {
         this.file.accept = workflow.extensions.filter(extension => !['.zip', '.hex', '.png', '.sb3'].includes(extension)).join(',');
         this.url.hidden = this.urlLabel.hidden = !workflow.projectUrlVisible && !this.url.value;
         this.urlLabel.textContent = workflow.projectUrlLabel || 'Liên kết của bản lưu cũ';
+        this.openProject.hidden = context.platformKey !== 'wokwi' || typeof this.onOpenProject !== 'function';
         this.experiment.hidden = context.platformKey !== 'local' || typeof this.readExperiment !== 'function';
         this.scopeLabel.textContent = context.platformName + ' · ' + (!ready ? 'Đang kiểm tra tài khoản' : context.ownerId ? 'Lưu cho tài khoản: ' + (context.accountLabel || 'tài khoản đang đăng nhập') : 'Chưa đăng nhập');
         if (!ready) this.status.textContent = 'Bạn có thể đọc bài trong lúc chờ mở bài làm.';
@@ -192,7 +199,7 @@ export class LabWorkspacePanel {
         const file = this.file.files?.[0]; this.file.value = ''; if (!file || !this.ready || !this.isCurrent(this.context)) return;
         const generation = this.generation, operation = ++this.fileOperation;
         try {
-            if (file.size > LAB_WORK_LIMITS.codeBytes || !this.file.accept.split(',').includes(labFileExtension(file.name))) throw Error('Chọn tệp mã phù hợp không quá 32 KiB. Tệp dự án lớn hơn có thể thêm ở mục Thêm tệp dự án.');
+            if (file.size > LAB_WORK_LIMITS.codeBytes || !this.file.accept.split(',').includes(labFileExtension(file.name))) throw Error('Chọn tệp mã phù hợp không quá 32 KiB. Tệp dự án lớn hơn có thể thêm ở mục Thêm tệp bài làm.');
             const code = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
             if (generation !== this.generation || operation !== this.fileOperation || !this.isCurrent(this.context)) return;
             const work = normalizeLabWork({ ...this.values(), code, fileName: file.name }, this.context.platformKey);

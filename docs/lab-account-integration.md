@@ -10,9 +10,9 @@ Sau khi đăng xuất, phần bài làm cá nhân được xóa khỏi màn hìn
 | --- | --- | --- |
 | CircuitJS | Tệp mạch `.txt` từ **File → Save As…**, hoặc văn bản từ **Export As Text…** | Tải tệp ở ST-Robot rồi dùng **File → Open File…**; văn bản dùng **Import From Text…** |
 | AVR8js | Bản sketch Arduino C++ hoặc tệp `.ino`; ghi các tham số và nhịp LED | Dừng chương trình, thay sketch bằng bản đã lưu rồi Run |
-| Wokwi | Liên kết dự án của chính học sinh; nên giữ thêm `sketch.ino`, `diagram.json` và tệp phụ | Mở liên kết bằng tài khoản Wokwi sở hữu dự án, hoặc đưa các tệp vào dự án Uno mới |
+| Wokwi | Save/Save a copy → menu cạnh Save → Download project ZIP; thêm ZIP vào tài khoản ST-Robot, có thể giữ thêm liên kết dự án riêng | **Mở dự án trong lab** nạp liên kết đã lưu trong khung. Nếu dùng ZIP, giải nén rồi thay nội dung `sketch.ino`, `diagram.json` và thêm tệp phụ vào editor |
 | micro:bit Python | Editor nhúng tự lưu toàn bộ dự án qua bridge theo bài/tài khoản; có thể giữ thêm bản `main.py` hoặc tệp xuất | Editor nhúng nạp dự án của bài; bản `.py` riêng chỉ giữ mã chính, không thay toàn bộ dự án nhiều tệp |
-| GearsBot | **File → Export zip package to your computer**; nếu chỉnh sân, lưu thêm **Worlds → Save to file** | Import ZIP bằng menu File; mở tệp sân JSON bằng **Worlds → Load from file**. ZIP chương trình không chứa sân |
+| GearsBot | **File → Export zip package to your computer**; nếu chỉnh sân, lưu thêm **Worlds → Save to file** và ảnh nền/map gốc đã tự tải lên | Import ZIP bằng menu File; mở sân JSON bằng **Worlds → Load from file**, chọn lại ảnh nền từ tệp gốc. ZIP chương trình không chứa sân |
 | PhET | Phiếu ghi cách mắc mạch, giá trị và số đo | Dựng lại mạch theo phiếu; ST-Robot không khôi phục bố trí mạch PhET |
 | Bàn mô hình trong bài | Phiếu đầu vào/kết quả; nút **Nhận kết quả từ bàn thực hành** điền kết quả đã chạy | Nhập lại các đầu vào trong phiếu; không xem phiếu là ảnh chụp toàn bộ trạng thái mô hình |
 

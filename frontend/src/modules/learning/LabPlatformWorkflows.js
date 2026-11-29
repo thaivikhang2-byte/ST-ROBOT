@@ -41,13 +41,14 @@ const WORKFLOWS = {
         extensions: ['.ino', '.cpp', '.c', '.h', '.json', '.txt', '.zip'], defaultExtension: '.ino',
         projectUrlVisible: true, projectUrlLabel: 'Liên kết dự án Wokwi của bạn',
         saveSteps: [
-            'Bấm Mở tab riêng để chỉnh dự án Wokwi. Đăng nhập Wokwi và lưu dự án vào tài khoản của bạn.',
-            'Sao chép địa chỉ dự án /projects/… và dán vào ô Liên kết dự án Wokwi của bạn. Có thể lưu thêm sketch.ino và diagram.json để giữ cả mã lẫn sơ đồ.',
-            'Ghi các ca đã thử, bấm Lưu bài thực hành và chờ thông báo đã đồng bộ vào tài khoản.'
+            'Làm bài trong khung Wokwi. Dừng mô phỏng trước khi sửa sketch.ino hoặc sơ đồ. Nút Mở riêng ở tab ngoài chỉ dùng khi bạn muốn một cửa sổ rộng hơn.',
+            'Trong Wokwi, lưu dự án bằng Save hoặc Save a copy, rồi mở menu cạnh Save → Download project ZIP. Thêm ZIP ở mục Thêm tệp bài làm để giữ cả sketch.ino, diagram.json và các tệp phụ. Bản sao mã nguồn chỉ giữ mã, không giữ dây nối.',
+            'Nếu đã lưu dự án vào tài khoản Wokwi, dán địa chỉ https://wokwi.com/projects/… của dự án đó vào ô liên kết. Liên kết dự án mẫu không giữ những thay đổi chưa lưu của bạn.',
+            'Ghi các ca đã thử, bấm Lưu bài thực hành và chờ thông báo đồng bộ. Tệp đính kèm cần báo đã tải lên hoàn tất trước khi chuyển thiết bị.'
         ],
         reopenSteps: [
-            'Mở đúng bài, chọn Wokwi rồi mở liên kết dự án đã lưu. Đăng nhập tài khoản Wokwi sở hữu dự án nếu được yêu cầu.',
-            'Nếu khôi phục từ tệp, tạo dự án Arduino Uno và đưa sketch.ino, diagram.json cùng các tệp phụ về đúng dự án.',
+            'Mở đúng bài, chọn Wokwi. Liên kết dự án Wokwi hợp lệ đã lưu được nạp trong khung; bạn cũng có thể dán liên kết rồi bấm Mở dự án trong lab. Đăng nhập Wokwi khi dự án yêu cầu quyền truy cập.',
+            'Nếu khôi phục từ tệp, bấm Xem bản đã lưu, tải gói ZIP hoặc các tệp của đúng lần làm bài. Giải nén ZIP trên máy, thay nội dung hai thẻ sketch.ino và diagram.json bằng bản đã lưu. Dùng menu tệp → Upload file(s)… để thêm các tệp phụ chưa có; không tải nguyên ZIP vào editor.',
             'Kiểm tra chân nối và chạy lại ca thử trong ghi chú.'
         ]
     },
@@ -77,11 +78,13 @@ const WORKFLOWS = {
         saveSteps: [
             'Trong GearsBot, đặt tên dự án rồi chọn File → Export zip package to your computer. Tệp ZIP giữ chương trình, khối lệnh và cấu hình robot.',
             'Nếu đã chỉnh sân, chọn Worlds → Save to file để tải thêm tệp sân .json. Sân không nằm trong gói ZIP của chương trình.',
+            'Nếu dùng ảnh nền hoặc ảnh bản đồ từ máy, đính kèm cả tệp ảnh gốc. Tệp sân .json không chứa các ảnh này.',
             'Đính kèm tệp ZIP và tệp sân .json vào bài. Ghi robot, vị trí xuất phát và kết quả; bấm Lưu bài thực hành rồi chờ đồng bộ.'
         ],
         reopenSteps: [
             'Tải các tệp từ bài đã lưu trong tài khoản. Trong GearsBot, chọn File → Import zip package from your computer để mở gói chương trình.',
             'Nếu có tệp sân, chọn Worlds → Load from file rồi mở tệp .json tương ứng. Kiểm tra robot và vị trí xuất phát.',
+            'Khi mở trên máy hoặc phiên mới, nếu sân dùng ảnh từ máy, tải tệp ảnh gốc đã lưu rồi chọn lại ảnh trong phần cấu hình sân.',
             'Bấm Reset rồi Run. Nếu chỉ lưu tệp .py hoặc .xml, mở bằng File → Load Python from your computer hoặc Load blocks from your computer, rồi chọn lại robot và sân.',
             'Trên máy dùng chung, luôn mở tệp của mình trước khi chạy. GearsBot có thể giữ dự án trước đó trong trình duyệt; đăng xuất ST-Robot không xóa bản nháp của GearsBot.'
         ]
