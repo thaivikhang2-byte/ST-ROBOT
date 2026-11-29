@@ -399,7 +399,7 @@ def main():
                 expect(learner.locator('#labWorkFileStatus')).to_contain_text('Đã lưu 4 tệp', timeout=30000)
                 expect(learner.locator('#labWorkFileList li')).to_have_count(4)
                 learner.locator('#labWorkSave').click()
-                learner.locator('#labProjectInstructions details[data-step-id="s1"] input').check()
+                learner.locator('#labProjectInstructions [data-step-id="s1"] input').check()
                 learner.locator('#labProjectReview [data-check-id="c1"] textarea').fill('Private project observation: closed circuit checked.')
                 learner.locator('#labButtons button[data-lab-key="local"]').click()
                 learner.locator('#lessonKnowledgeReview > summary').click()
@@ -455,7 +455,7 @@ def main():
                 learner_again.locator('#tabBtnLab').click()
                 expect(learner_again.locator('#labWorkSave')).to_be_enabled()
                 learner_again.locator('#lessonKnowledgeReview > summary').click()
-                expect(learner_again.locator('#labProjectInstructions details[data-step-id="s1"] input')).to_be_checked()
+                expect(learner_again.locator('#labProjectInstructions [data-step-id="s1"] input')).to_be_checked()
                 expect(learner_again.locator('#labProjectReview [data-check-id="c1"] textarea')).to_have_value('Private project observation: closed circuit checked.')
                 details = learner_again.locator('#journal').locator('xpath=ancestor::details[1]')
                 if details.get_attribute('open') is None:

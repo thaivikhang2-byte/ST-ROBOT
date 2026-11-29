@@ -51,7 +51,7 @@ export class LabLearningPanel {
         const count = this.path.projects.filter(project => this.projectComplete(project)).length;
         const head = node('div', undefined, 'lab-path-heading');
         head.append(node('h2', this.path.title), node('span', `${count}/5 bài lab`, 'lab-path-count'));
-        this.routeHost.append(head, node('p', this.path.intro));
+        this.routeHost.append(head);
         const route = node('ol', undefined, 'lab-path-list');
         for (const [index, project] of this.path.projects.entries()) {
             const item = node('li'); const button = node('button'); button.type = 'button'; button.dataset.projectId = project.id;
@@ -65,6 +65,9 @@ export class LabLearningPanel {
             item.append(button); route.append(item);
         }
         this.routeHost.append(route);
+        const intro = node('details', undefined, 'lab-path-intro');
+        intro.append(node('summary', 'Giới thiệu lộ trình'), node('p', this.path.intro));
+        this.routeHost.append(intro);
         requestAnimationFrame(() => {
             const current = route.querySelector('[aria-current="step"]');
             if (current && route.scrollWidth > route.clientWidth) route.scrollLeft = Math.max(0, current.offsetLeft - route.offsetLeft - 8);
@@ -78,34 +81,65 @@ export class LabLearningPanel {
         const preparation = node('div', undefined, 'lab-project-preparation');
         const before = node('section'); before.append(node('h3', 'Trước khi bắt đầu'), list(this.project.prerequisites));
         const materials = node('section'); materials.append(node('h3', 'Linh kiện và công cụ'), list(this.project.materials));
-        preparation.append(before, materials); this.instructionsHost.append(preparation);
-        this.stepCount = node('p', '', 'lab-step-count'); this.instructionsHost.append(this.stepCount);
+        preparation.append(before, materials);
+        const setup = node('details', undefined, 'lab-project-setup');
+        setup.append(node('summary', 'Chuẩn bị · linh kiện và công cụ'), preparation);
+        this.instructionsHost.append(setup);
+        const controls = node('div', undefined, 'lab-step-controls');
+        const label = node('label', 'Bước thực hiện'); label.htmlFor = 'labStepSelect';
+        this.stepSelect = node('select'); this.stepSelect.id = 'labStepSelect';
+        this.stepSelect.append(...this.project.steps.map(step => { const option = node('option'); option.value = step.id; return option; }));
+        label.append(this.stepSelect);
+        this.stepPrevious = node('button', '← Trước'); this.stepPrevious.type = 'button'; this.stepPrevious.id = 'labStepPrevious';
+        this.stepNext = node('button', 'Sau →'); this.stepNext.type = 'button'; this.stepNext.id = 'labStepNext';
+        this.stepCount = node('p', '', 'lab-step-count');
+        controls.append(label, this.stepPrevious, this.stepNext, this.stepCount); this.instructionsHost.append(controls);
         const steps = node('div', undefined, 'lab-project-steps');
         const first = this.project.steps.find(step => !this.value.steps.includes(step.id)) || this.project.steps.at(-1);
         this.stepControls = new Map();
         for (const [index, step] of this.project.steps.entries()) {
-            const detail = node('details', undefined, 'lab-project-step'); detail.dataset.stepId = step.id; detail.open = step.id === first.id;
-            const summary = node('summary'); summary.append(node('span', String(index + 1), 'lab-step-number'), node('strong', step.title));
+            const detail = node('section', undefined, 'lab-project-step'); detail.dataset.stepId = step.id; detail.hidden = step.id !== first.id;
+            const heading = node('h4'); heading.id = `lab-step-title-${step.id}`;
+            heading.append(node('span', String(index + 1), 'lab-step-number'), node('span', step.title));
+            detail.setAttribute('aria-labelledby', heading.id);
             const checkLabel = node('label', undefined, 'lab-step-confirm'); const checkbox = node('input'); checkbox.type = 'checkbox'; checkbox.checked = this.value.steps.includes(step.id); checkbox.disabled = !this.ready || this.invalid;
             checkbox.setAttribute('aria-label', `Đã làm bước ${index + 1}: ${step.title}`);
             checkLabel.append(checkbox, node('span', 'Tôi đã thực hiện và kiểm tra bước này'));
-            detail.append(summary, node('p', step.instruction), node('p', `Kiểm tra trước khi tiếp tục: ${step.check}`, 'lab-step-check'), checkLabel);
+            detail.append(heading, node('p', step.instruction), node('p', `Kiểm tra trước khi tiếp tục: ${step.check}`, 'lab-step-check'), checkLabel);
             checkbox.addEventListener('change', () => {
                 if (!this.canWrite(epoch)) return;
                 this.value.steps = this.project.steps.filter(value => value.id === step.id ? checkbox.checked : this.value.steps.includes(value.id)).map(value => value.id);
                 this.changed();
                 if (checkbox.checked) {
                     const next = this.project.steps[index + 1];
-                    if (next) { detail.open = false; this.stepControls.get(next.id).detail.open = true; }
+                    if (next) this.showStep(next.id);
                 }
             });
             this.stepControls.set(step.id, { checkbox, detail }); steps.append(detail);
         }
         this.instructionsHost.append(steps);
+        this.stepSelect.addEventListener('change', () => { if (epoch === this.epoch) this.showStep(this.stepSelect.value); });
+        this.stepPrevious.addEventListener('click', () => { if (epoch === this.epoch) this.moveStep(-1); });
+        this.stepNext.addEventListener('click', () => { if (epoch === this.epoch) this.moveStep(1); });
         const faults = node('details'); faults.append(node('summary', 'Nếu kết quả chưa đúng'));
         for (const issue of this.project.troubleshooting) faults.append(node('h4', issue.symptom), node('p', issue.fix));
-        this.instructionsHost.append(faults, node('h3', 'Bài làm cần lưu'), list(this.project.deliverables));
+        const deliverables = node('details'); deliverables.append(node('summary', 'Bài làm cần lưu'), list(this.project.deliverables));
+        this.instructionsHost.append(faults, deliverables);
+        this.showStep(first.id);
         this.updateStepCount();
+    }
+    showStep(id) {
+        const index = this.project?.steps.findIndex(step => step.id === id) ?? -1;
+        if (index < 0) return;
+        for (const [key, control] of this.stepControls) control.detail.hidden = key !== id;
+        this.stepSelect.value = id;
+        this.stepPrevious.disabled = index === 0;
+        this.stepNext.disabled = index === this.project.steps.length - 1;
+    }
+    moveStep(offset) {
+        const index = this.project?.steps.findIndex(step => step.id === this.stepSelect.value) ?? -1;
+        const next = this.project?.steps[index + offset];
+        if (next) this.showStep(next.id);
     }
     renderReview() {
         const epoch = this.epoch;
@@ -148,7 +182,10 @@ export class LabLearningPanel {
         if (wasComplete) this.renderRoute();
     }
     updateStepCount() {
-        if (this.stepCount && this.project) this.stepCount.textContent = `Đã kiểm tra ${this.project.steps.filter(step => this.value.steps.includes(step.id)).length}/${this.project.steps.length} bước`;
+        if (this.stepCount && this.project) {
+            this.stepCount.textContent = `Đã kiểm tra ${this.project.steps.filter(step => this.value.steps.includes(step.id)).length}/${this.project.steps.length} bước`;
+            for (const [index, step] of this.project.steps.entries()) this.stepSelect.options[index].textContent = `Bước ${index + 1}/${this.project.steps.length}: ${step.title}` + (this.value.steps.includes(step.id) ? ' · Đã làm' : '');
+        }
     }
     requirements() {
         if (!this.project) return [];

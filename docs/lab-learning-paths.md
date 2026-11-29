@@ -15,7 +15,7 @@ Mỗi lựa chọn lab có năm dự án từ cơ bản đến nâng cao: 13 l�
 
 ## Cách học và xác nhận kết quả
 
-Mỗi bài có điều kiện chuẩn bị, linh kiện/công cụ, tối thiểu bảy bước cụ thể, dấu hiệu cần kiểm tra sau từng bước, ít nhất ba ca chạy thử, lỗi thường gặp, sản phẩm phải lưu và câu hỏi giải thích. Chỉ bước đang làm được mở sẵn; đánh dấu bước đó sẽ mở bước kế tiếp. Người học vẫn có thể xem lại bất kỳ bước hoặc bài nào.
+Mỗi bài có điều kiện chuẩn bị, linh kiện/công cụ, tối thiểu bảy bước cụ thể, dấu hiệu cần kiểm tra sau từng bước, ít nhất ba ca chạy thử, lỗi thường gặp, sản phẩm phải lưu và câu hỏi giải thích. Khung hướng dẫn mỗi lần hiển thị một bước: chọn trực tiếp trong danh sách hoặc dùng nút Trước/Sau. Đánh dấu đã thực hiện sẽ chuyển sang bước kế tiếp; chỉ xem hoặc chuyển bước không đánh dấu và không thay tiến độ. Giới thiệu lộ trình, chuẩn bị, xử lý lỗi và sản phẩm cần lưu được thu gọn, mở ra để đọc đầy đủ khi cần. Người học vẫn có thể xem lại bất kỳ bước hoặc bài nào.
 
 Ca thử có yêu cầu thao tác và kết quả mong đợi. Ô quan sát bắt đầu trống, không tự sao chép đáp án hoặc đánh dấu đạt. Hoàn thành cần đủ bước, kết quả từng ca, lời giải thích và ít nhất một bản ghi/mã/liên kết/tệp được lưu ở bước 3. Kiểm tra này xác nhận hồ sơ thực hành đã đủ thành phần, không chứng nhận kết quả mô phỏng đúng. Sau khi người học tự xác nhận, nút chuyển sang bài tiếp theo giữ nguyên nền tảng.
 

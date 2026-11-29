@@ -120,15 +120,14 @@ with sync_playwright() as pw:
         require(page.evaluate('frameKey') == platform, 'Project navigation changed platform')
 
     def step_controls():
-        return page.locator('#labProjectInstructions details[data-step-id]')
+        return page.locator('#labProjectInstructions [data-step-id]')
 
     def observations():
         return page.locator('#labProjectReview [data-check-id] textarea')
 
     def check_first_step():
         detail = step_controls().first
-        if detail.get_attribute('open') is None:
-            detail.locator('summary').click()
+        page.locator('#labStepSelect').select_option(detail.get_attribute('data-step-id'))
         detail.locator('input[type=checkbox]').check()
 
     def expect_empty_progress():
@@ -154,17 +153,27 @@ with sync_playwright() as pw:
         open_owner(OWNER_A)
         active_project('p1', 'led')
         expect_empty_progress()
-        expect(step_controls().first).to_have_attribute('open', '')
-        require(step_controls().evaluate_all('(nodes)=>nodes.filter(node=>node.open).length') == 1,
-                'Initial instructions expand every step instead of guiding the first action')
+        expect(step_controls().first).to_be_visible()
+        require(step_controls().evaluate_all('(nodes)=>nodes.filter(node=>!node.hidden).length') == 1,
+                'Instructions show several steps at once')
+        expect(page.locator('.lab-project-setup')).not_to_have_attribute('open', '')
+        expect(page.locator('.lab-path-intro')).not_to_have_attribute('open', '')
+        page.locator('.lab-project-setup > summary').click()
+        expect(page.locator('.lab-project-preparation')).to_be_visible()
+        page.locator('.lab-project-setup > summary').click()
+        page.locator('#labStepNext').click()
+        expect(step_controls().nth(1)).to_be_visible()
+        page.locator('#labStepPrevious').click()
+        expect(step_controls().first).to_be_visible()
+        expect_empty_progress()
+        result['checks']['compact_navigation_preserves_content_without_marking_steps'] = True
         check_first_step()
-        expect(step_controls().nth(1)).to_have_attribute('open', '')
-        require(step_controls().first.get_attribute('open') is None, 'Completed step did not fold before the next action')
+        expect(step_controls().nth(1)).to_be_visible()
+        expect(step_controls().first).to_be_hidden()
         expect(page.locator('#completeLabProject')).to_be_disabled()
         for index in range(1, step_controls().count()):
             detail = step_controls().nth(index)
-            if detail.get_attribute('open') is None:
-                detail.locator('summary').click()
+            page.locator('#labStepSelect').select_option(detail.get_attribute('data-step-id'))
             detail.locator('input[type=checkbox]').check()
         expect(page.locator('#completeLabProject')).to_be_disabled()
         require(all(value == '' for value in observations().evaluate_all('(nodes)=>nodes.map(node=>node.value)')),
