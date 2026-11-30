@@ -7,3 +7,9 @@
 # Existing Prisma migration checksums depend on the exact uploaded bytes.
 backend/prisma/migrations/*.sql -text whitespace=-trailing-space,cr-at-eol
 backend/prisma/migrations/**/*.sql -text whitespace=-trailing-space,cr-at-eol
+
+# Firmware integrity is checked against hashes of the original bytes.
+frontend/src/vendor/hardware/**/*.hex -text -diff whitespace=-trailing-space,cr-at-eol
+# Preserve upstream license notices verbatim, including their line endings.
+frontend/src/vendor/hardware/**/*LICENSE.txt -text whitespace=-trailing-space,cr-at-eol
+frontend/src/vendor/hardware/**/*copyright.txt -text whitespace=-trailing-space,cr-at-eol

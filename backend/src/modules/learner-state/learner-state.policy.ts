@@ -126,6 +126,21 @@ function validateLabPractice(value: unknown, courseId: string, lessonId: string)
   }
 }
 
+const hardwareBoards: Readonly<Record<string, readonly string[]>> = {
+  arduino: ['arduino-uno-r3'], microbit: ['microbit-v1', 'microbit-v2'], 'vex-iq': [], 'lego-spike': [], 'vex-vr': [],
+};
+function validateHardwareWork(value: unknown, courseId: string): void {
+  if (!object(value)) fail('Invalid hardware source map');
+  const fields = ['version', 'source', 'savedAt'];
+  for (const [board, work] of Object.entries(value)) {
+    const limit = board === 'arduino-uno-r3' ? 32768 : 20480;
+    if (!hardwareBoards[courseId]?.includes(board) || !object(work)
+      || Object.keys(work).length !== fields.length || Object.keys(work).some(key => !fields.includes(key))
+      || work.version !== 1 || !short(work.source, limit) || !(work.source as string).trim()
+      || Buffer.byteLength(work.source as string, 'utf8') > limit || !practiceTime(work.savedAt)) fail('Invalid scoped hardware source');
+  }
+}
+
 function safeTree(value: unknown, budget: { count: number }, depth = 0): void {
   if (++budget.count > 100000 || depth > 24) fail('Learner data structure exceeds limits');
   if (typeof value === 'number' && !Number.isFinite(value)) fail('Learner data contains an invalid number');
@@ -156,6 +171,7 @@ function validateCourseState(value: unknown) {
         else if (field === 'completedAt') { if (!time(item)) fail('Invalid completion time'); }
         else if (field === 'labWork') validateLabWork(item, courseId);
         else if (field === 'labPractice') validateLabPractice(item, courseId, lessonId);
+        else if (field === 'hardwareWork') validateHardwareWork(item, courseId);
         else if (field === 'modelEvidence') {
           if (item === null) continue;
           if (!object(item) || item.kind !== 'local-model' || item.lessonId !== lessonId || !short(item.summary, 2000) || !Array.isArray(item.actions) || item.actions.length > 40 || item.actions.some(action => !short(action, 200)) || (item.prediction !== undefined && !short(item.prediction, 2000))) fail('Invalid model evidence');

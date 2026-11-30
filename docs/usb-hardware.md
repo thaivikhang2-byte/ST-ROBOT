@@ -1,0 +1,57 @@
+# Nạp chương trình vào Arduino và micro:bit
+
+Trang **Thực hành → Nạp vào bộ kit thật** dùng bộ nạp riêng của ST-Robot. Người học vẫn có thể dùng lab nhúng hoặc mở lab ở tab khác, sau đó chuyển mã sang khung này. Kết nối USB không cần API key và không gọi AI.
+
+## Phạm vi hỗ trợ
+
+| Bo | Mã nguồn | Chuẩn bị chương trình | Kết nối |
+| --- | --- | --- | --- |
+| Arduino Uno R3, ATmega328P, bootloader Optiboot | Arduino C++ `.ino` | 16 mã mẫu hiện có dùng firmware biên dịch sẵn; mã đã sửa dùng dịch vụ biên dịch riêng | Web Serial, 115200 baud khi nạp |
+| micro:bit V1 | MicroPython `.py`, tối đa 20 KiB UTF-8 | Đóng gói trong trình duyệt với MicroPython 1.1.1 | WebUSB / DAPLink |
+| micro:bit V2 | MicroPython `.py`, tối đa 20 KiB UTF-8 | Đóng gói trong trình duyệt với MicroPython 2.1.2 | WebUSB / DAPLink |
+
+Arduino Mega, Nano, Uno R4 và bo khác chưa được hỗ trợ. Mã MakeCode JavaScript, Scratch hoặc khối lệnh không phải mã MicroPython. Bộ nạp micro:bit chỉ nhận HEX từ các runtime MicroPython đã kiểm tra trong bản này; không nhận mọi HEX của MakeCode hoặc phần mềm khác. Lần đầu dùng micro:bit cần tải runtime tĩnh, sau đó trình duyệt có thể dùng bộ nhớ đệm.
+
+Dùng **Chrome hoặc Edge trên máy tính**, truy cập bằng HTTPS và cáp USB truyền dữ liệu. Firefox, Safari, điện thoại hoặc chính sách máy trường có thể không cho truy cập thiết bị. Nút **Tải tệp HEX** vẫn cho phép lấy tệp để nạp bằng công cụ tương thích. Với micro:bit có thể chép HEX vào ổ `MICROBIT`; với Uno cần công cụ nạp Uno, chẳng hạn Arduino IDE/avrdude. Một số máy Windows cần driver DAPLink hoặc driver USB-to-serial do nhà sản xuất bo cung cấp.
+
+## Thao tác của người học
+
+1. Đăng nhập, mở bài thực hành Arduino hoặc micro:bit, rồi mở **Nạp vào bộ kit thật**.
+2. Chọn đúng bo. Bấm **Dùng mã của bài**, **Mở tệp mã**, hoặc dán mã vào khung. Đối chiếu chân nối trong mã với bộ kit thật trước khi nạp.
+3. Bấm **Lưu mã vào bài** để giữ mã trong tài khoản. Bản lưu thuộc khóa học, bài học và loại bo; không ghi đè sơ đồ, tệp hoặc ghi chú của lab. Khi dùng máy khác, mở đúng bài, chọn đúng bo và bấm **Lấy mã đã lưu**.
+4. Bấm **Chuẩn bị chương trình**. Sửa lỗi theo dòng/cột nếu có. MicroPython được đóng gói cùng runtime; lỗi cú pháp hoặc lỗi khi chạy vẫn cần kiểm tra trên bo.
+5. Cắm bo, đóng chương trình khác đang dùng cổng, bấm **Kết nối USB** và chọn đúng thiết bị trong hộp thoại trình duyệt. Website không tự xin quyền kết nối.
+6. Bấm **Nạp vào bo** và giữ cáp trong suốt quá trình. Sửa mã hoặc đổi bo thì phải chuẩn bị lại. Có thể bấm **Hủy thao tác**; nếu đang ghi thì nạp lại toàn bộ chương trình trước khi sử dụng.
+7. Kiểm tra kết quả trên bộ kit. Với Uno có `Serial.begin(9600)` hoặc `Serial.begin(115200)`, mở **Serial Monitor**, chọn cùng tốc độ và bấm **Đọc Serial**. Dừng đọc trước khi nạp lại.
+
+Uno báo hoàn tất sau khi đọc lại và đối chiếu toàn bộ trang flash đã ghi. micro:bit báo DAPLink đã nhận tệp sau phản hồi đóng tệp của thiết bị; đây không phải phép đo hoạt động của mạch hay đọc lại toàn bộ flash. Bài học chỉ được đánh dấu theo quy trình thực hành hiện có, không tự hoàn thành vì đã nạp USB.
+
+## Bật biên dịch mã Arduino đã chỉnh sửa
+
+Backend chính không chạy trình biên dịch. Cần triển khai thư mục [`hardware-compiler`](../hardware-compiler/README.md) thành một Docker Web Service riêng. Bộ biên dịch thực tế hỗ trợ Arduino Uno R3, xử lý prototype và các thư viện chuẩn EEPROM, Wire, SPI, SoftwareSerial. Thư viện ngoài cần được bổ sung có kiểm soát; giao diện sẽ báo rõ khi thư viện chưa hỗ trợ.
+
+Trên Render:
+
+1. Tạo **New → Web Service**, chọn cùng repository/nhánh đang triển khai ST-Robot. Chọn **Docker**.
+2. Đặt **Root Directory** là `hardware-compiler`, **Dockerfile Path** là `./Dockerfile`, Docker build context là thư mục gốc của dịch vụ. Không dùng build/start command của backend NestJS.
+3. Thêm biến riêng `HARDWARE_COMPILER_SECRET`: một chuỗi ngẫu nhiên ít nhất 32 ký tự. Không đặt giá trị này trong Git, cấu hình frontend hoặc ảnh chụp gửi công khai. Health Check Path là `/health`.
+4. Cấp ít nhất 384 MiB RAM; 512 MiB có thêm dư địa. Dịch vụ cần quyền `chroot` và chuyển UID trong container. Nếu host không cho phép, chuyển worker sang Docker host cho phép các quyền này; không bỏ lớp cách ly. Máy miễn phí có thể ngủ, làm lần biên dịch đầu chậm.
+5. Sau khi worker triển khai thành công và `/health` trả `status: ok`, thêm vào **Environment** của backend hiện có:
+
+   ```text
+   HARDWARE_COMPILER_URL=https://<ten-dich-vu-bien-dich>.onrender.com
+   HARDWARE_COMPILER_SECRET=<cung-chuoi-bi-mat-cua-worker>
+   HARDWARE_COMPILER_ALLOW_LOCAL_HTTP=false
+   ```
+
+6. Triển khai backend và frontend cùng bản mã mới. Đăng nhập bằng học sinh đã được duyệt, sửa một dòng mã mẫu rồi bấm **Chuẩn bị chương trình**. Tệp HEX phải được tạo từ bản mã vừa sửa. Thử thêm một lỗi cú pháp để kiểm tra thông báo dòng lỗi.
+
+GET `/api/v1/hardware/status` chỉ đọc cấu hình sau xác thực, không đánh thức worker. POST `/api/v1/hardware/compile` kiểm tra tài khoản, giới hạn tần suất, rồi gọi worker bằng khóa riêng. Worker chỉ biên dịch một yêu cầu mỗi lượt, giới hạn thời gian/tài nguyên và xóa thư mục tạm. Khóa AI, dữ liệu học sinh và thông tin đăng nhập không được chuyển vào tiến trình biên dịch.
+
+Chưa cấu hình worker thì micro:bit, 16 mã Arduino mẫu nguyên bản và chức năng mở HEX Uno vẫn dùng được. Biên dịch mã Arduino đã sửa sẽ báo chưa có dịch vụ, không nạp nhầm firmware mẫu. Triển khai worker thực tế trên Render là bước quản trị riêng, chưa được thực hiện chỉ bằng việc cập nhật repository.
+
+## Kiểm tra trước buổi thi
+
+Các kiểm thử trong repository kiểm tra biên dịch AVR thật trong container, HEX/runtime, giao thức USB với thiết bị mô phỏng, thao tác trên trình duyệt và dữ liệu tài khoản. Chúng không thay thế thử nghiệm với bo vật lý. Cắm từng bo thực tế để kiểm tra quyền USB, driver, cáp, bootloader, nút reset nếu cần và hành vi mạch; thử rút cáp giữa lượt nạp rồi nạp lại. Giữ bản HEX đã kiểm tra làm phương án dự phòng.
+
+Nguồn, phiên bản và giấy phép của runtime/thư viện được lưu tại `frontend/src/vendor/hardware/microbit` và `frontend/src/vendor/hardware/uno`. Không có mã firmware tải từ dịch vụ AI.

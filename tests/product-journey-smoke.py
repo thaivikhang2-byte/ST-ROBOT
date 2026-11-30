@@ -158,6 +158,7 @@ def main():
                  'firstName': 'Fixture B', 'lastName': 'Student'}
     note_a = 'Private student A journal ' + run_id
     lab_code, lab_notes = '// private-workspace-' + run_id + '\nvoid setup() {}\nvoid loop() {}', 'Private lab checkpoint ' + run_id
+    hardware_code = '// private-hardware-' + run_id + '\nvoid setup(){pinMode(13, OUTPUT);}\nvoid loop(){digitalWrite(13, HIGH);}\n'
     diagram_bytes = json.dumps({'version': 1, 'author': run_id, 'editor': 'wokwi', 'parts': [], 'connections': []}).encode()
     evidence_png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
     binary_report = bytes(range(256)) * 4096 + b'original-large-report'
@@ -199,7 +200,7 @@ def main():
 
     def assert_private_aggregate(value):
         serialized = json.dumps(value)
-        require(not any(private in serialized for private in [note_a, lab_code, lab_notes, dummy_key]),
+        require(not any(private in serialized for private in [note_a, lab_code, lab_notes, hardware_code, dummy_key]),
                 'Administrative aggregate exposed private learner content')
         require(not any(key in serialized for key in ['password_hash', 'refreshToken', 'ciphertext']),
                 'Administrative aggregate exposed credential material')
@@ -399,6 +400,11 @@ def main():
                 expect(learner.locator('#labWorkFileStatus')).to_contain_text('Đã lưu 4 tệp', timeout=30000)
                 expect(learner.locator('#labWorkFileList li')).to_have_count(4)
                 learner.locator('#labWorkSave').click()
+                learner.locator('#hardwarePanel > summary').click()
+                learner.locator('#hardwareSource').fill(hardware_code)
+                learner.locator('#hardwareSaveSource').click()
+                expect(learner.locator('#hardwareStatus')).to_contain_text('Đã giữ mã')
+                learner.locator('#hardwarePanel > summary').click()
                 learner.locator('#labProjectInstructions [data-step-id="s1"] input').check()
                 learner.locator('#labProjectReview [data-check-id="c1"] textarea').fill('Private project observation: closed circuit checked.')
                 learner.locator('#labButtons button[data-lab-key="local"]').click()
@@ -429,6 +435,7 @@ def main():
                     work = record.get('labWork', {}).get('wokwi', {})
                     return (record.get('note') == note_a and record.get('done') is True
                             and work.get('version') == 1 and work.get('code') == lab_code and work.get('notes') == lab_notes
+                            and record.get('hardwareWork', {}).get('arduino-uno-r3', {}).get('source') == hardware_code
                             and record.get('labPractice', {}).get('wokwi', {}).get('steps') == ['s1']
                             and record.get('labPractice', {}).get('wokwi', {}).get('observations', {}).get('c1') == 'Private project observation: closed circuit checked.'
                             and 'files' not in work)
@@ -464,6 +471,11 @@ def main():
                 expect(learner_again.locator('#labWorkCode')).to_have_value(lab_code)
                 expect(learner_again.locator('#labWorkNotes')).to_have_value(lab_notes)
                 expect(learner_again.locator('#labWorkFileList li')).to_have_count(4)
+                learner_again.locator('#hardwarePanel > summary').click()
+                learner_again.locator('#hardwareUseSaved').click()
+                expect(learner_again.locator('#hardwareSource')).to_have_value(hardware_code)
+                expect(learner_again.locator('#hardwareFlash')).to_be_disabled()
+                learner_again.locator('#hardwarePanel > summary').click()
                 with learner_again.expect_download() as native_download:
                     learner_again.locator('#labWorkFileList li').filter(has_text='diagram.json').get_by_role('button', name='Tải tệp', exact=True).click()
                 require(pathlib.Path(native_download.value.path()).read_bytes() == diagram_bytes,
@@ -508,6 +520,8 @@ def main():
                 expect(learner.locator('#labWorkNotes')).to_have_value('')
                 expect(learner.locator('#labWorkFileList li')).to_have_count(0)
                 expect(learner.locator('#journal')).to_have_value('')
+                expect(learner.locator('#hardwareSource')).to_have_value('')
+                expect(learner.locator('#hardwareSaveSource')).to_be_disabled()
                 guest_guard['active'] = True
                 # Wait beyond workspace autosave debounce; no guest/background save may run.
                 learner.wait_for_timeout(900)
@@ -520,6 +534,7 @@ def main():
                 after_record = after_state.get('arduino', {}).get('led', {})
                 require(after_record.get('note') == note_a and after_record.get('done') is True
                         and after_record.get('labWork', {}).get('wokwi', {}).get('code') == lab_code
+                        and after_record.get('hardwareWork', {}).get('arduino-uno-r3', {}).get('source') == hardware_code
                         and after_record.get('labWork', {}).get('wokwi', {}).get('notes') == lab_notes,
                         'Ordinary logout changed account-owned server work')
                 learner_again.locator('#labWorkSave').click()
@@ -544,7 +559,7 @@ def main():
                 token_b = login_b['tokens']['accessToken']
                 expect(learner_b.locator('#account-student-content [data-course-id="arduino"] progress')).to_have_attribute('value', '0')
                 own_b = api.call('/v1/learner-state', token=token_b)
-                require(note_a not in json.dumps(own_b) and lab_code not in json.dumps(own_b),
+                require(note_a not in json.dumps(own_b) and lab_code not in json.dumps(own_b) and hardware_code not in json.dumps(own_b),
                         'Another student can read the first learner snapshot')
                 learner_b.goto(course_url, wait_until='domcontentloaded')
                 expect(learner_b.locator('#main')).to_have_attribute('aria-busy', 'false')
@@ -553,6 +568,10 @@ def main():
                 expect(learner_b.locator('#labWorkCode')).to_have_value('')
                 expect(learner_b.locator('#labWorkNotes')).to_have_value('')
                 expect(learner_b.locator('#labWorkFileList li')).to_have_count(0)
+                learner_b.locator('#hardwarePanel > summary').click()
+                learner_b.locator('#hardwareUseSaved').click()
+                expect(learner_b.locator('#hardwareSource')).to_have_value('')
+                expect(learner_b.locator('#hardwareStatus')).to_contain_text('chưa có bản mã')
                 first_file = saved_files['files'][0]
                 api.call('/v1/lab-files/' + first_file['id'] + '/chunks/0', token=token_b, status=404)
                 api.call('/v1/lab-files/' + first_file['id'], method='DELETE', token=token_b, status=404)

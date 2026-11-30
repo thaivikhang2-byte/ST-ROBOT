@@ -15,6 +15,11 @@ export const envValidationSchema = Joi.object({
   APP_NAME: Joi.string().default('ST-Robot-LMS'),
   API_PREFIX: Joi.string().default('api'),
   CORS_ORIGIN: Joi.string().default('*'),
+  // Optional isolated Arduino worker. Invalid/incomplete runtime configuration
+  // disables compilation without preventing existing accounts or labs from booting.
+  HARDWARE_COMPILER_URL: Joi.string().max(2048).allow('').default(''),
+  HARDWARE_COMPILER_SECRET: Joi.string().max(256).allow('').default(''),
+  HARDWARE_COMPILER_ALLOW_LOCAL_HTTP: Joi.boolean().default(false),
 
   // Database
   DATABASE_URL: Joi.string().required(),

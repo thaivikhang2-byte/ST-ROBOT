@@ -3,9 +3,9 @@ name: Backend and account checks
 on:
   push:
     branches: [main]
-    paths: ['backend/**', 'frontend/**', 'tests/**', 'scripts/**', 'docker/**', 'docker-compose*.yml', '.github/workflows/backend.yml']
+    paths: ['backend/**', 'frontend/**', 'hardware-compiler/**', 'tests/**', 'scripts/**', 'docker/**', 'docker-compose*.yml', '.github/workflows/backend.yml']
   pull_request:
-    paths: ['backend/**', 'frontend/**', 'tests/**', 'scripts/**', 'docker/**', 'docker-compose*.yml', '.github/workflows/backend.yml']
+    paths: ['backend/**', 'frontend/**', 'hardware-compiler/**', 'tests/**', 'scripts/**', 'docker/**', 'docker-compose*.yml', '.github/workflows/backend.yml']
 
 permissions:
   contents: read
@@ -86,6 +86,23 @@ jobs:
           node tests/lab-native-files.mjs &&
           node tests/lab-file-store.mjs &&
           node tests/platform-guides.mjs
+      - name: USB protocols, source ownership and firmware integrity
+        run: |
+          node tests/uno-uploader.mjs
+          node tests/microbit-uploader.mjs
+          node tests/hardware-controller.mjs
+          node tests/hardware-work.mjs
+          node scripts/build-uno-firmware.mjs --check
+          node --test hardware-compiler/test/unit.test.mjs
+      - name: Compile real Uno firmware in an isolated worker
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          docker build -t strobot-hardware-compiler:test hardware-compiler
+          trap 'docker rm -f strobot-compiler-check >/dev/null 2>&1 || true' EXIT
+          timeout 100s docker run --rm -i --name strobot-compiler-check \
+            --network none --memory 384m --cpus 1 --pids-limit 64 \
+            strobot-hardware-compiler:test node --input-type=module < hardware-compiler/test/real-compile.mjs
       - name: Install browser journey dependencies
         run: |
           python3 -m pip install playwright
@@ -116,6 +133,8 @@ jobs:
           python3 tests/lab-workspace-smoke.py --base http://127.0.0.1:5519
           python3 tests/lab-file-viewer-smoke.py --base http://127.0.0.1:5519
           python3 tests/guided-learning-smoke.py --base http://127.0.0.1:5519
+          python3 tests/hardware-page-smoke.py --base http://127.0.0.1:5519
+          python3 tests/hardware-panel-smoke.py
       - name: Verify password upgrades, student approval and cross-device learning
         shell: bash
         run: |

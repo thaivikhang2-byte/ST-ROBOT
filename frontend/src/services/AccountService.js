@@ -466,6 +466,17 @@ export class AccountService {
             if (!response.ok || payload?.success === false) {
                 if (response.status >= 500) this._forgetConnection(readinessRevision);
                 const failure = new AccountError(typeof payload?.message === 'string' ? payload.message : 'Không thể thực hiện yêu cầu. Vui lòng thử lại.', response.status, payload?.error?.code || 'HTTP_ERROR');
+                if (path === '/v1/hardware/compile' && typeof failure.code === 'string' && failure.code.startsWith('HARDWARE_')
+                    && Array.isArray(payload?.error?.details?.diagnostics)) {
+                    failure.diagnostics = payload.error.details.diagnostics.slice(0, 12).flatMap(item => {
+                        if (!item || typeof item.message !== 'string' || !['error', 'warning', 'note'].includes(item.severity)) return [];
+                        return [{ severity: item.severity,
+                            message: item.message.slice(0, 500).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ''),
+                            ...(Number.isInteger(item.line) && item.line > 0 && item.line <= 100000 ? { line: item.line } : {}),
+                            ...(Number.isInteger(item.column) && item.column > 0 && item.column <= 10000 ? { column: item.column } : {}),
+                        }];
+                    });
+                }
                 if (requestId) failure.requestId = requestId;
                 throw failure;
             }

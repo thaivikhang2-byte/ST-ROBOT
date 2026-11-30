@@ -1,0 +1,206 @@
+import { accountService } from '../../services/AccountService.js';
+
+export const HARDWARE_BOARDS = Object.freeze(['arduino-uno-r3', 'microbit-v1', 'microbit-v2']);
+const encoder = new TextEncoder();
+const UNO_ASSETS = new URL('../../vendor/hardware/uno/', import.meta.url);
+const failure = (code, message) => Object.assign(new Error(message), { code });
+const aborted = signal => { if (signal?.aborted) throw failure('REQUEST_ABORTED', 'Thao tác đã được hủy.'); };
+const boardCheck = board => { if (!HARDWARE_BOARDS.includes(board)) throw failure('HARDWARE_BOARD_UNSUPPORTED', 'Chọn Arduino Uno R3 hoặc micro:bit V1/V2.'); };
+const sourceCheck = (source, maximum) => {
+    if (typeof source !== 'string' || !source.trim() || source.includes('\0') || encoder.encode(source).length > maximum)
+        throw failure('HARDWARE_SOURCE_INVALID', `Nhập chương trình không quá ${maximum / 1024} KiB, không chứa ký tự rỗng.`);
+};
+async function digest(source) {
+    if (!globalThis.crypto?.subtle) throw failure('HARDWARE_HTTPS_REQUIRED', 'Mở website bằng HTTPS để chuẩn bị chương trình.');
+    const result = await crypto.subtle.digest('SHA-256', encoder.encode(source));
+    return [...new Uint8Array(result)].map(value => value.toString(16).padStart(2, '0')).join('');
+}
+const serialMessage = error => {
+    if (error?.code) return error;
+    if (error?.name === 'NotFoundError') return failure('HARDWARE_DEVICE_NOT_SELECTED', 'Chưa chọn thiết bị USB. Bấm kết nối để chọn lại.');
+    if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') return failure('HARDWARE_PERMISSION_DENIED', 'Trình duyệt chưa cho phép truy cập thiết bị. Kiểm tra quyền kết nối USB của trang.');
+    return failure('HARDWARE_DEVICE_DISCONNECTED', 'Không truy cập được thiết bị. Kiểm tra cáp truyền dữ liệu và đóng chương trình khác đang dùng cổng.');
+};
+function boundedDevice(action, milliseconds, { signal, onLateSuccess } = {}) {
+    aborted(signal);
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        const finish = (callback, value) => {
+            if (settled) return;
+            settled = true; clearTimeout(timer); signal?.removeEventListener('abort', abort); callback(value);
+        };
+        const abort = () => finish(reject, failure('REQUEST_ABORTED', 'Thao tác đã được hủy.'));
+        const timer = milliseconds === null ? null : setTimeout(() => finish(reject, failure('HARDWARE_DEVICE_TIMEOUT', 'Thiết bị phản hồi quá lâu. Kiểm tra cáp và thử kết nối lại.')), milliseconds);
+        signal?.addEventListener('abort', abort, { once: true });
+        Promise.resolve().then(() => { aborted(signal); return action(); }).then(value => {
+            if (settled) { void Promise.resolve().then(() => onLateSuccess?.()).catch(() => {}); return; }
+            finish(resolve, value);
+        }, error => finish(reject, error));
+    });
+}
+
+/** No device selection, compile request or runtime download occurs on construction. */
+export function createHardwareController({ account = accountService, navigatorObject = globalThis.navigator,
+    secureContext = globalThis.isSecureContext,
+    fetchImpl = globalThis.fetch?.bind(globalThis),
+    loadUno = () => import('./UnoUploader.js?v=hardware-v1'),
+    loadMicrobit = () => import('./MicrobitUploader.js?v=hardware-v1') } = {}) {
+    const sessions = new Map();
+    let microbitModule, sampleManifest;
+    const microbitLoader = async () => { microbitModule = await loadMicrobit(); return microbitModule; };
+    async function preparedSample(sourceHash, signal) {
+        if (!sampleManifest) {
+            try {
+                const response = await fetchImpl(new URL('manifest.json', UNO_ASSETS), { signal, credentials: 'omit', cache: 'force-cache' });
+                if (!response.ok) return null;
+                const raw = await response.text();
+                if (raw.length > 65536) return null;
+                const manifest = JSON.parse(raw);
+                if (manifest.version !== 1 || manifest.board !== 'arduino-uno-r3' || !manifest.entries || typeof manifest.entries !== 'object') return null;
+                sampleManifest = manifest;
+            } catch (error) { aborted(signal); return null; }
+        }
+        aborted(signal);
+        const sample = Object.hasOwn(sampleManifest.entries, sourceHash) ? sampleManifest.entries[sourceHash] : null;
+        if (!sample) return null;
+        if (sample.board !== 'arduino-uno-r3' || !/^[a-f0-9]{64}\.hex$/.test(sample.hexFile) || !/^[a-f0-9]{64}$/.test(sample.hexSha256))
+            throw failure('HARDWARE_SAMPLE_INVALID', 'Thông tin chương trình mẫu không hợp lệ. Hãy tải lại trang.');
+        const response = await fetchImpl(new URL(sample.hexFile, UNO_ASSETS), { signal, credentials: 'omit', cache: 'force-cache' });
+        if (!response.ok) throw failure('HARDWARE_SAMPLE_UNAVAILABLE', 'Chưa tải được firmware mẫu. Kiểm tra mạng rồi thử lại.');
+        const hex = await response.text(); aborted(signal);
+        if (hex.length > 262144 || await digest(hex) !== sample.hexSha256) throw failure('HARDWARE_SAMPLE_INTEGRITY', 'Firmware mẫu không đúng bản đã kiểm tra. Hãy tải lại trang.');
+        aborted(signal);
+        const uno = await loadUno(); const image = uno.parseUnoHex(hex); aborted(signal);
+        return { board: 'arduino-uno-r3', hex: image.hex, sourceHash, compiler: sample.compiler || sampleManifest.compiler,
+            byteLength: image.byteLength, fileName: 'arduino-uno-r3.hex', origin: 'sample' };
+    }
+    const capabilities = () => ({ secureContext: secureContext === true,
+        serial: typeof navigatorObject?.serial?.requestPort === 'function', usb: typeof navigatorObject?.usb?.requestDevice === 'function' });
+    function requireConnection(board) {
+        boardCheck(board);
+        const support = capabilities();
+        if (!support.secureContext) throw failure('HARDWARE_HTTPS_REQUIRED', 'Kết nối USB cần website HTTPS hoặc localhost trên máy tính.');
+        if (board === 'arduino-uno-r3' ? !support.serial : !support.usb)
+            throw failure('HARDWARE_BROWSER_UNSUPPORTED', 'Trình duyệt này chưa hỗ trợ kết nối bo đã chọn. Dùng Chrome/Edge trên máy tính hoặc tải tệp HEX.');
+    }
+    async function operation(connection, signal, run) {
+        boardCheck(connection?.board);
+        if (sessions.has(connection)) throw failure('HARDWARE_DEVICE_BUSY', 'Dừng thao tác đang chạy trước khi dùng lại thiết bị.');
+        const control = new AbortController();
+        const abort = () => control.abort();
+        if (signal?.aborted) control.abort(); else signal?.addEventListener('abort', abort, { once: true });
+        let finish;
+        const finished = new Promise(resolve => { finish = resolve; });
+        sessions.set(connection, { control, finished });
+        try { aborted(control.signal); return await run(control.signal); }
+        finally { signal?.removeEventListener('abort', abort); sessions.delete(connection); finish(); }
+    }
+    return {
+        capabilities,
+        async status({ signal } = {}) {
+            const result = await account.request('/v1/hardware/status', { signal, timeoutMs: 8000 });
+            return { unoCompilerAvailable: result?.compiler?.configured === true, verification: result?.compiler?.verification || 'not-probed' };
+        },
+        async compile({ board, source }, { signal, onProgress } = {}) {
+            boardCheck(board); sourceCheck(source, board === 'arduino-uno-r3' ? 32768 : 20480); aborted(signal);
+            const sourceHash = await digest(source); aborted(signal);
+            if (board !== 'arduino-uno-r3') {
+                const module = await microbitLoader(); aborted(signal);
+                const prepared = await module.buildMicrobitHex(source, { boardId: board, signal, onProgress });
+                aborted(signal);
+                if (prepared?.boardId !== board || typeof prepared.hex !== 'string') throw failure('HARDWARE_FIRMWARE_INVALID', 'Chương trình micro:bit trả về không đúng loại bo.');
+                return { ...prepared, board, sourceHash, origin: 'source' };
+            }
+            const sample = await preparedSample(sourceHash, signal);
+            if (sample) { onProgress?.({ phase: 'prepared', loaded: 1, total: 1 }); return sample; }
+            onProgress?.({ phase: 'compiling', loaded: 0, total: 1 });
+            const result = await account.request('/v1/hardware/compile', { method: 'POST', body: { board, source }, signal, timeoutMs: 35000 });
+            aborted(signal);
+            if (result?.board !== board || result.sourceHash !== sourceHash || typeof result.hex !== 'string' || result.hex.length > 262144)
+                throw failure('HARDWARE_FIRMWARE_INVALID', 'Máy chủ trả về chương trình không khớp mã hoặc loại bo.');
+            const uno = await loadUno(); aborted(signal);
+            const image = uno.parseUnoHex(result.hex);
+            onProgress?.({ phase: 'prepared', loaded: 1, total: 1 });
+            return { ...result, board, hex: image.hex, sourceHash, fileName: 'arduino-uno-r3.hex', origin: 'source' };
+        },
+        async loadHex({ board, hex }, { signal, onProgress } = {}) {
+            boardCheck(board); aborted(signal);
+            if (board === 'arduino-uno-r3') {
+                const uno = await loadUno(); aborted(signal);
+                const image = uno.parseUnoHex(hex);
+                return { board, hex: image.hex, fileName: 'arduino-uno-r3.hex', origin: 'import', byteLength: image.byteLength };
+            }
+            const microbit = await microbitLoader(); aborted(signal);
+            if (typeof microbit.validateMicrobitHex !== 'function') throw failure('HARDWARE_HEX_IMPORT_UNSUPPORTED', 'Chưa xác minh được loại bo của tệp HEX này. Hãy chuẩn bị chương trình từ mã MicroPython.');
+            const image = await microbit.validateMicrobitHex(hex, { boardId: board, signal, onProgress }); aborted(signal);
+            return { ...image, board, origin: 'import' };
+        },
+        connect(board) {
+            // Keep requestPort/requestDevice in the original user click gesture.
+            requireConnection(board);
+            const request = board === 'arduino-uno-r3'
+                ? navigatorObject.serial.requestPort().then(port => ({ board, port }))
+                : navigatorObject.usb.requestDevice({ filters: [{ vendorId: 0x0d28, productId: 0x0204 }] }).then(device => ({ board, device }));
+            return request.catch(error => { throw serialMessage(error); });
+        },
+        async flash(connection, firmware, { signal, onProgress } = {}) {
+            if (connection?.board !== firmware?.board) throw failure('HARDWARE_BOARD_MISMATCH', 'Chương trình và kết nối USB phải thuộc cùng loại bo.');
+            return operation(connection, signal, async operationSignal => {
+                if (connection.board === 'arduino-uno-r3') {
+                    const uno = await loadUno(); aborted(operationSignal);
+                    return uno.flashUno(connection.port, firmware.hex, { signal: operationSignal, onProgress });
+                }
+                const microbit = await microbitLoader(); aborted(operationSignal);
+                return microbit.flashMicrobit(connection.device, firmware, { boardId: connection.board, signal: operationSignal, onProgress });
+            });
+        },
+        async monitor(connection, { baudRate = 9600, onData, signal } = {}) {
+            if (connection?.board !== 'arduino-uno-r3') throw failure('HARDWARE_MONITOR_UNSUPPORTED', 'Serial Monitor hiện dành cho Arduino Uno R3.');
+            if (![9600, 19200, 38400, 57600, 115200].includes(Number(baudRate))) throw failure('HARDWARE_BAUD_INVALID', 'Chọn tốc độ Serial phù hợp chương trình.');
+            return operation(connection, signal, async operationSignal => {
+                const port = connection.port; let reader;
+                const stop = () => { void reader?.cancel().catch(() => {}); };
+                try {
+                    if (port.readable || port.writable) throw failure('HARDWARE_DEVICE_BUSY', 'Cổng đang được dùng. Dừng nạp hoặc đóng Serial Monitor khác.');
+                    await boundedDevice(() => port.open({ baudRate: Number(baudRate), bufferSize: 4096 }), 10000,
+                        { signal: operationSignal, onLateSuccess: () => port.close() }); aborted(operationSignal);
+                    reader = port.readable.getReader();
+                    operationSignal.addEventListener('abort', stop, { once: true });
+                    const decoder = new TextDecoder();
+                    while (!operationSignal.aborted) {
+                        // An idle monitor may wait indefinitely, but account changes
+                        // and Stop must settle even when the native driver stalls.
+                        const result = await boundedDevice(() => reader.read(), null, { signal: operationSignal });
+                        if (result.done) break;
+                        if (result.value) onData?.(decoder.decode(result.value, { stream: true }));
+                    }
+                    if (!operationSignal.aborted) throw failure('HARDWARE_DEVICE_DISCONNECTED', 'Cổng Serial đã đóng hoặc thiết bị đã ngắt kết nối.');
+                } catch (error) { if (!operationSignal.aborted) throw serialMessage(error); }
+                finally {
+                    operationSignal.removeEventListener('abort', stop);
+                    try { if (reader) await boundedDevice(() => reader.cancel(), 1000); } catch { /* Already disconnected or native driver stalled. */ }
+                    try { reader?.releaseLock(); } catch { /* Already released. */ }
+                    try { if (port.readable || port.writable) await boundedDevice(() => port.close(), 1500); } catch { /* Port may already be gone. */ }
+                }
+            });
+        },
+        async disconnect(connection) {
+            if (!connection) return;
+            const running = sessions.get(connection);
+            if (running) {
+                running.control.abort();
+                let timer;
+                try { await Promise.race([running.finished, new Promise(resolve => { timer = setTimeout(resolve, 3000); })]); }
+                finally { clearTimeout(timer); }
+            }
+            try {
+                if (connection.port?.readable || connection.port?.writable) await boundedDevice(() => connection.port.close(), 1500);
+                if (connection.device?.opened) await boundedDevice(() => connection.device.close(), 1500);
+            } catch { throw failure('HARDWARE_DEVICE_BUSY', 'Chưa đóng được kết nối thiết bị. Dừng chương trình khác hoặc rút cáp rồi kết nối lại.'); }
+        },
+        clearPrivateData() {
+            for (const running of sessions.values()) running.control.abort();
+            microbitModule?.clearMicrobitUploadCache?.();
+        },
+    };
+}

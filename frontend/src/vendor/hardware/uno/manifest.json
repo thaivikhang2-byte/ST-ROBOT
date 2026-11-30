@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "board": "arduino-uno-r3",
+  "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25",
+  "entries": {
+    "ed7c83e21269f1216b5bd06d981ce604dc8c88e9bbad0f3476f91023d3393c87": {
+      "hexFile": "ed7c83e21269f1216b5bd06d981ce604dc8c88e9bbad0f3476f91023d3393c87.hex",
+      "hexSha256": "d069f36983314501dd7828af7000544265d72031e4134a3de1f822eadf93cb3c",
+      "board": "arduino-uno-r3",
+      "flashBytes": 930,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "7b0a478b349e44b827867de44ec6e257563c98c298d1f445d0c29feffceff251": {
+      "hexFile": "7b0a478b349e44b827867de44ec6e257563c98c298d1f445d0c29feffceff251.hex",
+      "hexSha256": "307fcf4146c511a1cf23c33891258e8161179b3e61111a8c95254c432ac2f819",
+      "board": "arduino-uno-r3",
+      "flashBytes": 1014,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "cb9ff084ccf38081fb3d298de3c908b34f12252f3104523bccaf78fb4d07f60e": {
+      "hexFile": "cb9ff084ccf38081fb3d298de3c908b34f12252f3104523bccaf78fb4d07f60e.hex",
+      "hexSha256": "a8b8f9583f6906d635a5bddd127d2498894b908dc5a4e5bee78bdeeb985a4e10",
+      "board": "arduino-uno-r3",
+      "flashBytes": 2470,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "d97f0012ce83921332f62e3232bc38c26e29a02d0c8f78f0ae854cb0f8115e27": {
+      "hexFile": "d97f0012ce83921332f62e3232bc38c26e29a02d0c8f78f0ae854cb0f8115e27.hex",
+      "hexSha256": "0d6882dfec9e6b53ea3c27524c2a865711c3e452afac483898b79b28d7be0b02",
+      "board": "arduino-uno-r3",
+      "flashBytes": 2580,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "5b25a6348ffd6cfca28bca224bf6bbfdd25e7e59f5ceade69a6784f5bbe7d0da": {
+      "hexFile": "5b25a6348ffd6cfca28bca224bf6bbfdd25e7e59f5ceade69a6784f5bbe7d0da.hex",
+      "hexSha256": "4859806ff5e5082bfe59c410624a7967515d71909410cad9be57acaaf4bb7f1e",
+      "board": "arduino-uno-r3",
+      "flashBytes": 2672,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "6faeb2aba7153bb0a0b2d94fc227899463a9ead1fdc715fb549a0f454cb3d631": {
+      "hexFile": "6faeb2aba7153bb0a0b2d94fc227899463a9ead1fdc715fb549a0f454cb3d631.hex",
+      "hexSha256": "e8ad4993b9db45cf23002147605613fd9e20d7a660bbb4b2baa9aa11ce7a9ed6",
+      "board": "arduino-uno-r3",
+      "flashBytes": 930,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "e78df3958c4fdf8c42f7a4007cb74e91a5ba8a716f0872959bdcf3b0ee9f05fd": {
+      "hexFile": "e78df3958c4fdf8c42f7a4007cb74e91a5ba8a716f0872959bdcf3b0ee9f05fd.hex",
+      "hexSha256": "a0dd7356806a3a0c25d65022280a090d8b8a72385f512adeca46a57ea714edbd",
+      "board": "arduino-uno-r3",
+      "flashBytes": 950,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "4faa568f48148c09079b20e4ac2da1973ffd05eb056e86daec9de21fb7793ea9": {
+      "hexFile": "4faa568f48148c09079b20e4ac2da1973ffd05eb056e86daec9de21fb7793ea9.hex",
+      "hexSha256": "71ccfe4929ce712932cdcfd0a9e9a55e5909cc7b41dca064a10148221add7782",
+      "board": "arduino-uno-r3",
+      "flashBytes": 2250,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "cf17c563c1e54c3f5ca9e303031129eff3c0d44e0b27cdbb9f5727cdcf25e3bc": {
+      "hexFile": "cf17c563c1e54c3f5ca9e303031129eff3c0d44e0b27cdbb9f5727cdcf25e3bc.hex",
+      "hexSha256": "4cba1a0a717873ecee49c2aa956d8ec9a7c31ddcb00f258a98836f5d61f11108",
+      "board": "arduino-uno-r3",
+      "flashBytes": 1078,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "d63e4e10df8a48ba22dec437203aefce37e8d2cc71f258dac99e45b0b42e7170": {
+      "hexFile": "d63e4e10df8a48ba22dec437203aefce37e8d2cc71f258dac99e45b0b42e7170.hex",
+      "hexSha256": "ede33da6ab903dfd67f616a5d1384f4d28a40ceddff70125d36fb44cfcf407b5",
+      "board": "arduino-uno-r3",
+      "flashBytes": 1134,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "a96bbd1c1f27ac79111ccb0c132052f7b490e9c4d20bdbcb4c141ad7cd5b5001": {
+      "hexFile": "a96bbd1c1f27ac79111ccb0c132052f7b490e9c4d20bdbcb4c141ad7cd5b5001.hex",
+      "hexSha256": "e8ad4993b9db45cf23002147605613fd9e20d7a660bbb4b2baa9aa11ce7a9ed6",
+      "board": "arduino-uno-r3",
+      "flashBytes": 930,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "7eb3d58c088a7da27efee1ddd0e07cc3c263328c2f7d2b94748da622450de5f6": {
+      "hexFile": "7eb3d58c088a7da27efee1ddd0e07cc3c263328c2f7d2b94748da622450de5f6.hex",
+      "hexSha256": "a0dd7356806a3a0c25d65022280a090d8b8a72385f512adeca46a57ea714edbd",
+      "board": "arduino-uno-r3",
+      "flashBytes": 950,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "92191cef4a61532cda83e07abb4a4a779bd840be39abce08a297a0ee1f45419f": {
+      "hexFile": "92191cef4a61532cda83e07abb4a4a779bd840be39abce08a297a0ee1f45419f.hex",
+      "hexSha256": "77324bf502acc63c24c797ad2c5ea7305ea469b02c140133d8af7de541cf876c",
+      "board": "arduino-uno-r3",
+      "flashBytes": 3712,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "6ce8674b7fec10f5ebe12eff479065445963ec7580b1b6b015e476f5b7ffce79": {
+      "hexFile": "6ce8674b7fec10f5ebe12eff479065445963ec7580b1b6b015e476f5b7ffce79.hex",
+      "hexSha256": "05f1a1ca3c38dfe14375f6591a74cd6245dd7c8926302a9994223f8baca3b9db",
+      "board": "arduino-uno-r3",
+      "flashBytes": 3826,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "ce53d49e39f7cffb5dd95354c65711acf699a1bdad5145c5dde62da5193680c4": {
+      "hexFile": "ce53d49e39f7cffb5dd95354c65711acf699a1bdad5145c5dde62da5193680c4.hex",
+      "hexSha256": "b98256c6e2a3912fd1da05dbb8c0190c993adcb2432fa8fb8daa58aca08c15cd",
+      "board": "arduino-uno-r3",
+      "flashBytes": 3542,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    },
+    "557dc6aa26234e52cbc4360ce9a42449fdcd1c57dba1ee6fa430a3807108e8c4": {
+      "hexFile": "557dc6aa26234e52cbc4360ce9a42449fdcd1c57dba1ee6fa430a3807108e8c4.hex",
+      "hexSha256": "212143a90c945ef90d16c851641e7034f510203db024ac6ef966142922505601",
+      "board": "arduino-uno-r3",
+      "flashBytes": 3854,
+      "compiler": "avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25"
+    }
+  }
+}

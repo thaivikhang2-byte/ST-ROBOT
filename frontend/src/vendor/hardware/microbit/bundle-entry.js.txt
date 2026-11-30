@@ -1,0 +1,3 @@
+export {MicropythonFsHex,getIntelHexDeviceMemInfo} from '@microbit/microbit-fs';
+export {default as MemoryMap} from 'nrf-intel-hex';
+export {USBDeviceWrapper} from './node_modules/@microbit/microbit-connection/build/esm/usb/device-wrapper.js';

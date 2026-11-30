@@ -39,6 +39,7 @@ import { MetricsModule } from './metrics/metrics.module';
 
 // API Gateway
 import { ApiModule } from './api/api.module';
+import { HardwareModule } from './modules/hardware/hardware.module';
 
 @Module({
   imports: [
@@ -89,6 +90,7 @@ import { ApiModule } from './api/api.module';
     // API Gateway Layer (routes all business modules)
     // ──────────────────────────────────────────────
     ApiModule,
+    HardwareModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
