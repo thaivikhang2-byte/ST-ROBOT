@@ -1,7 +1,7 @@
 const SOURCE_LIMIT = 32768;
 const encoder = new TextEncoder();
 const BOARDS = Object.freeze({
-    'arduino-uno-r3': { name: 'Arduino Uno R3 · ATmega328P', extension: 'ino', transport: 'serial' },
+    'arduino-uno-r3': { name: 'Arduino Uno · ATmega328P', extension: 'ino', transport: 'serial' },
     'microbit-v1': { name: 'micro:bit V1', extension: 'py', transport: 'usb' },
     'microbit-v2': { name: 'micro:bit V2', extension: 'py', transport: 'usb' },
 });
@@ -78,7 +78,7 @@ export class HardwarePanel {
         this.monitor.append(monitorActions, this.serialOutput);
         const guide = element('details'); guide.append(element('summary', 'Cách kết nối bộ kit'));
         const steps = element('ol');
-        for (const text of ['Chọn đúng phiên bản bo và kiểm tra sơ đồ nối dây của bài. Dùng cáp USB có truyền dữ liệu.', 'Ưu tiên Chrome hoặc Edge trên máy tính, mở website bằng HTTPS. Khi bấm Kết nối USB, chọn đúng thiết bị trong hộp thoại của trình duyệt.', 'Chuẩn bị chương trình trước khi nạp. Arduino Uno R3 dùng mã Arduino C++; micro:bit dùng MicroPython. Uno R4, Mega và Nano cần bộ nạp riêng.', 'Trong khi nạp, giữ cáp USB và trang này. Nếu lượt nạp bị ngắt, hãy nạp lại toàn bộ chương trình.', 'Sau khi bo xác nhận nhận chương trình, kiểm tra hành vi trên bộ kit. Tệp HEX có thể tải về để nạp bằng công cụ phù hợp khi trình duyệt không hỗ trợ kết nối.']) steps.append(element('li', text));
+        for (const text of ['Chọn đúng loại bo và kiểm tra sơ đồ nối dây của bài. Dùng cáp USB có truyền dữ liệu.', 'Ưu tiên Chrome hoặc Edge trên máy tính, mở website bằng HTTPS. Khi bấm Kết nối USB, chọn đúng thiết bị trong hộp thoại của trình duyệt.', 'Chọn Arduino Uno cho Uno R1/R2/R3 hoặc bo tương thích dùng ATmega328P và bootloader Uno Optiboot; trên bo có thể chỉ in chữ UNO. Uno R4, Mega, Nano và ESP cần bộ nạp riêng.', 'Chuẩn bị chương trình trước khi nạp. Arduino Uno dùng mã Arduino C++; micro:bit dùng MicroPython và cần chọn đúng V1 hoặc V2.', 'Trong khi nạp, giữ cáp USB và trang này. Nếu lượt nạp bị ngắt, hãy nạp lại toàn bộ chương trình.', 'Sau khi bo xác nhận nhận chương trình, kiểm tra hành vi trên bộ kit. Tệp HEX có thể tải về để nạp bằng công cụ phù hợp khi trình duyệt không hỗ trợ kết nối.']) steps.append(element('li', text));
         guide.append(steps);
         body.append(this.scope, this.signIn, boardLabel, this.support, this.compilerNotice, sourceLabel, this.source, this.sourceSize, sourceActions,
             preparation, this.firmwareLabel, deviceActions, this.progress, this.status, this.diagnostics, this.monitor, guide);
@@ -288,7 +288,7 @@ export class HardwarePanel {
         if (!this.canUse() || this.busy) return;
         let source; try { source = this.validateSource(); } catch (error) { this.showError(error); return; }
         const board = this.board.value; this.invalidateFirmware();
-        await this.perform('compile', board === 'arduino-uno-r3' ? 'Đang chuẩn bị chương trình cho Arduino Uno R3…' : 'Đang tạo chương trình cho micro:bit…', async ({ epoch, signal, onProgress }) => {
+        await this.perform('compile', board === 'arduino-uno-r3' ? 'Đang chuẩn bị chương trình cho Arduino Uno…' : 'Đang tạo chương trình cho micro:bit…', async ({ epoch, signal, onProgress }) => {
             const firmware = await this.controller.compile({ board, source }, { signal, onProgress });
             if (!this.current(epoch, signal) || source !== this.source.value || board !== this.board.value) throw aborted();
             this.acceptFirmware(firmware, source); this.setStatus('Đã chuẩn bị chương trình. Kết nối USB rồi bấm Nạp vào bo.', 'ready');
@@ -359,7 +359,8 @@ export class HardwarePanel {
         if (!this.canUse() || !this.firmware || this.busy) return;
         if (this.compiledSource !== this.source.value) { this.invalidateFirmware(); this.updateControls(); return; }
         const url = URL.createObjectURL(new Blob([this.firmware.hex], { type: 'text/plain;charset=utf-8' }));
-        const link = element('a'); link.href = url; link.download = `${this.context.courseId}-${this.context.lessonId}-${this.board.value}.hex`; link.click();
+        const name = this.board.value === 'arduino-uno-r3' ? 'arduino-uno' : this.board.value;
+        const link = element('a'); link.href = url; link.download = `${this.context.courseId}-${this.context.lessonId}-${name}.hex`; link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
     async startMonitor() {

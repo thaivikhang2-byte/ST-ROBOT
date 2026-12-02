@@ -9,7 +9,7 @@ export interface CompilerDiagnostic { line?: number; column?: number; message: s
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export function validateHardwareSource(board: unknown, source: unknown): string {
-  if (board !== UNO_BOARD) throw new HardwareException('HARDWARE_BOARD_UNSUPPORTED', 'Bộ biên dịch này chỉ hỗ trợ Arduino Uno R3 / ATmega328P.', HttpStatus.BAD_REQUEST);
+  if (board !== UNO_BOARD) throw new HardwareException('HARDWARE_BOARD_UNSUPPORTED', 'Bộ biên dịch này hỗ trợ Arduino Uno dùng ATmega328P, 16 MHz.', HttpStatus.BAD_REQUEST);
   if (typeof source !== 'string' || !source.trim() || source.includes('\0') || Buffer.byteLength(source, 'utf8') > HARDWARE_SOURCE_BYTES) {
     throw new HardwareException('HARDWARE_SOURCE_INVALID', 'Nhập mã Arduino không quá 32 KiB, không chứa ký tự rỗng.', HttpStatus.BAD_REQUEST);
   }

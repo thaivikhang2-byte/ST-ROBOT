@@ -6,11 +6,13 @@ Trang **Thực hành → Nạp vào bộ kit thật** dùng bộ nạp riêng c�
 
 | Bo | Mã nguồn | Chuẩn bị chương trình | Kết nối |
 | --- | --- | --- | --- |
-| Arduino Uno R3, ATmega328P, bootloader Optiboot | Arduino C++ `.ino` | 16 mã mẫu hiện có dùng firmware biên dịch sẵn; mã đã sửa dùng dịch vụ biên dịch riêng | Web Serial, 115200 baud khi nạp |
+| Arduino Uno, ATmega328P, bootloader Uno Optiboot | Arduino C++ `.ino` | 16 mã mẫu hiện có dùng firmware biên dịch sẵn; mã đã sửa dùng dịch vụ biên dịch riêng | Web Serial, 115200 baud khi nạp |
 | micro:bit V1 | MicroPython `.py`, tối đa 20 KiB UTF-8 | Đóng gói trong trình duyệt với MicroPython 1.1.1 | WebUSB / DAPLink |
 | micro:bit V2 | MicroPython `.py`, tối đa 20 KiB UTF-8 | Đóng gói trong trình duyệt với MicroPython 2.1.2 | WebUSB / DAPLink |
 
-Arduino Mega, Nano, Uno R4 và bo khác chưa được hỗ trợ. Mã MakeCode JavaScript, Scratch hoặc khối lệnh không phải mã MicroPython. Bộ nạp micro:bit chỉ nhận HEX từ các runtime MicroPython đã kiểm tra trong bản này; không nhận mọi HEX của MakeCode hoặc phần mềm khác. Lần đầu dùng micro:bit cần tải runtime tĩnh, sau đó trình duyệt có thể dùng bộ nhớ đệm.
+Trong giao diện, chọn **Arduino Uno** cho Uno R1/R2/R3 và các bo tương thích dùng **ATmega328P, bootloader Uno Optiboot, 16 MHz**. Bo có thể chỉ in chữ **UNO**; không cần có chữ R3 trên mạch. Tên chip và bộ nạp quyết định khả năng tương thích, không phải chữ in trên bo. Bộ nạp kiểm tra chữ ký chip trước khi ghi và đọc đối chiếu chương trình sau khi ghi. Chưa có thử nghiệm với bo vật lý trong môi trường phát triển này; cần kiểm tra từng bo thực tế trước buổi thi.
+
+**Uno R4 dùng chip khác và cần bộ nạp riêng.** Arduino Mega, Nano, ESP và bo khác cũng chưa được hỗ trợ bởi lựa chọn Arduino Uno này. Mã MakeCode JavaScript, Scratch hoặc khối lệnh không phải mã MicroPython. Bộ nạp micro:bit chỉ nhận HEX từ các runtime MicroPython đã kiểm tra trong bản này; không nhận mọi HEX của MakeCode hoặc phần mềm khác. Lần đầu dùng micro:bit cần tải runtime tĩnh, sau đó trình duyệt có thể dùng bộ nhớ đệm.
 
 Dùng **Chrome hoặc Edge trên máy tính**, truy cập bằng HTTPS và cáp USB truyền dữ liệu. Firefox, Safari, điện thoại hoặc chính sách máy trường có thể không cho truy cập thiết bị. Nút **Tải tệp HEX** vẫn cho phép lấy tệp để nạp bằng công cụ tương thích. Với micro:bit có thể chép HEX vào ổ `MICROBIT`; với Uno cần công cụ nạp Uno, chẳng hạn Arduino IDE/avrdude. Một số máy Windows cần driver DAPLink hoặc driver USB-to-serial do nhà sản xuất bo cung cấp.
 
@@ -28,7 +30,7 @@ Uno báo hoàn tất sau khi đọc lại và đối chiếu toàn bộ trang fl
 
 ## Bật biên dịch mã Arduino đã chỉnh sửa
 
-Backend chính không chạy trình biên dịch. Cần triển khai thư mục [`hardware-compiler`](../hardware-compiler/README.md) thành một Docker Web Service riêng. Bộ biên dịch thực tế hỗ trợ Arduino Uno R3, xử lý prototype và các thư viện chuẩn EEPROM, Wire, SPI, SoftwareSerial. Thư viện ngoài cần được bổ sung có kiểm soát; giao diện sẽ báo rõ khi thư viện chưa hỗ trợ.
+Backend chính không chạy trình biên dịch. Cần triển khai thư mục [`hardware-compiler`](../hardware-compiler/README.md) thành một Docker Web Service riêng. Bộ biên dịch dùng cấu hình Arduino Uno ATmega328P, 16 MHz, xử lý prototype và các thư viện chuẩn EEPROM, Wire, SPI, SoftwareSerial. Thư viện ngoài cần được bổ sung có kiểm soát; giao diện sẽ báo rõ khi thư viện chưa hỗ trợ. Mã định danh nội bộ `arduino-uno-r3` được giữ để tương thích với các bản mã và dữ liệu đã lưu; nó không yêu cầu bo phải có chữ R3.
 
 Trên Render:
 

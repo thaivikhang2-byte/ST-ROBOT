@@ -5,7 +5,10 @@ Vietnamese setup and learner instructions: [Nạp USB](../docs/usb-hardware.md).
 This is a real, separate AVR compiler service. It does not call Wokwi, an AI
 provider, or the ST-Robot login/database process. It builds Arduino C/C++ with
 Arduino Builder's actual sketch preprocessing and returns an Intel HEX image
-for **Uno R3 / ATmega328P only**. Nano, Mega and Uno R4 require different targets
+for **Arduino Uno / ATmega328P at 16 MHz**. Standard Uno R1/R2/R3 and compatible
+boards with that chip, clock and Uno Optiboot use this same target. The internal
+`arduino-uno-r3` target ID is retained for saved records and existing firmware;
+it does not require an R3 marking on the physical board. Nano, Mega and Uno R4 require different targets
 and are refused by this version.
 
 ## Run and connect

@@ -40,7 +40,7 @@ export class HardwareService {
     const configured = Boolean(this.compiler());
     return {sourceBytes: HARDWARE_SOURCE_BYTES, compiler: {configured, status: configured ? 'configured' : 'not-configured', verification: 'not-probed'},
       boards: [
-        {id: UNO_BOARD, name: 'Arduino Uno R3 / ATmega328P', language: 'Arduino C/C++', transport: 'web-serial', compilerConfigured: configured},
+        {id: UNO_BOARD, name: 'Arduino Uno / ATmega328P', language: 'Arduino C/C++', transport: 'web-serial', compilerConfigured: configured},
         {id: 'microbit-v1', name: 'micro:bit V1', language: 'MicroPython', transport: 'web-usb', compiler: 'browser'},
         {id: 'microbit-v2', name: 'micro:bit V2', language: 'MicroPython', transport: 'web-usb', compiler: 'browser'},
       ]};

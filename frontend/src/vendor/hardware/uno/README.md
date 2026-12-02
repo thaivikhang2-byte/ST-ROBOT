@@ -1,10 +1,16 @@
-# Arduino Uno R3 course firmware
+# Arduino Uno course firmware
 
 These are real AVR application HEX files, compiled from the exact Arduino course
 and five-project path source programs. They are not a compiler emulator and are
 never selected for modified source. The browser must match the UTF-8 source
 SHA-256, verify the HEX file SHA-256, validate Intel HEX records and target
 ATmega328P, then perform the serial bootloader protocol and readback verification.
+The target is shared by standard Uno R1/R2/R3 and compatible ATmega328P, 16 MHz
+boards with the Uno Optiboot bootloader. Printed board revision and USB bridge
+branding are not firmware identity checks. The internal `arduino-uno-r3` ID
+remains stable so existing files and account records keep working. Uno R4 and
+replacement chips with different signatures need separate compilation/upload
+targets and are not supported by these images.
 
 `manifest.json` maps exact source hashes to firmware. `provenance.json` records
 the immutable local compiler image ID and compiler source/Dockerfile hashes.

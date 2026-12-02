@@ -5,7 +5,7 @@ const encoder = new TextEncoder();
 const UNO_ASSETS = new URL('../../vendor/hardware/uno/', import.meta.url);
 const failure = (code, message) => Object.assign(new Error(message), { code });
 const aborted = signal => { if (signal?.aborted) throw failure('REQUEST_ABORTED', 'Thao tác đã được hủy.'); };
-const boardCheck = board => { if (!HARDWARE_BOARDS.includes(board)) throw failure('HARDWARE_BOARD_UNSUPPORTED', 'Chọn Arduino Uno R3 hoặc micro:bit V1/V2.'); };
+const boardCheck = board => { if (!HARDWARE_BOARDS.includes(board)) throw failure('HARDWARE_BOARD_UNSUPPORTED', 'Chọn Arduino Uno dùng ATmega328P hoặc micro:bit V1/V2.'); };
 const sourceCheck = (source, maximum) => {
     if (typeof source !== 'string' || !source.trim() || source.includes('\0') || encoder.encode(source).length > maximum)
         throw failure('HARDWARE_SOURCE_INVALID', `Nhập chương trình không quá ${maximum / 1024} KiB, không chứa ký tự rỗng.`);
@@ -43,7 +43,7 @@ function boundedDevice(action, milliseconds, { signal, onLateSuccess } = {}) {
 export function createHardwareController({ account = accountService, navigatorObject = globalThis.navigator,
     secureContext = globalThis.isSecureContext,
     fetchImpl = globalThis.fetch?.bind(globalThis),
-    loadUno = () => import('./UnoUploader.js?v=hardware-v1'),
+    loadUno = () => import('./UnoUploader.js?v=uno-family-v2'),
     loadMicrobit = () => import('./MicrobitUploader.js?v=hardware-v1') } = {}) {
     const sessions = new Map();
     let microbitModule, sampleManifest;
@@ -72,7 +72,7 @@ export function createHardwareController({ account = accountService, navigatorOb
         aborted(signal);
         const uno = await loadUno(); const image = uno.parseUnoHex(hex); aborted(signal);
         return { board: 'arduino-uno-r3', hex: image.hex, sourceHash, compiler: sample.compiler || sampleManifest.compiler,
-            byteLength: image.byteLength, fileName: 'arduino-uno-r3.hex', origin: 'sample' };
+            byteLength: image.byteLength, fileName: 'arduino-uno.hex', origin: 'sample' };
     }
     const capabilities = () => ({ secureContext: secureContext === true,
         serial: typeof navigatorObject?.serial?.requestPort === 'function', usb: typeof navigatorObject?.usb?.requestDevice === 'function' });
@@ -121,14 +121,14 @@ export function createHardwareController({ account = accountService, navigatorOb
             const uno = await loadUno(); aborted(signal);
             const image = uno.parseUnoHex(result.hex);
             onProgress?.({ phase: 'prepared', loaded: 1, total: 1 });
-            return { ...result, board, hex: image.hex, sourceHash, fileName: 'arduino-uno-r3.hex', origin: 'source' };
+            return { ...result, board, hex: image.hex, sourceHash, fileName: 'arduino-uno.hex', origin: 'source' };
         },
         async loadHex({ board, hex }, { signal, onProgress } = {}) {
             boardCheck(board); aborted(signal);
             if (board === 'arduino-uno-r3') {
                 const uno = await loadUno(); aborted(signal);
                 const image = uno.parseUnoHex(hex);
-                return { board, hex: image.hex, fileName: 'arduino-uno-r3.hex', origin: 'import', byteLength: image.byteLength };
+                return { board, hex: image.hex, fileName: 'arduino-uno.hex', origin: 'import', byteLength: image.byteLength };
             }
             const microbit = await microbitLoader(); aborted(signal);
             if (typeof microbit.validateMicrobitHex !== 'function') throw failure('HARDWARE_HEX_IMPORT_UNSUPPORTED', 'Chưa xác minh được loại bo của tệp HEX này. Hãy chuẩn bị chương trình từ mã MicroPython.');
@@ -155,7 +155,7 @@ export function createHardwareController({ account = accountService, navigatorOb
             });
         },
         async monitor(connection, { baudRate = 9600, onData, signal } = {}) {
-            if (connection?.board !== 'arduino-uno-r3') throw failure('HARDWARE_MONITOR_UNSUPPORTED', 'Serial Monitor hiện dành cho Arduino Uno R3.');
+            if (connection?.board !== 'arduino-uno-r3') throw failure('HARDWARE_MONITOR_UNSUPPORTED', 'Serial Monitor hiện dành cho Arduino Uno dùng ATmega328P.');
             if (![9600, 19200, 38400, 57600, 115200].includes(Number(baudRate))) throw failure('HARDWARE_BAUD_INVALID', 'Chọn tốc độ Serial phù hợp chương trình.');
             return operation(connection, signal, async operationSignal => {
                 const port = connection.port; let reader;

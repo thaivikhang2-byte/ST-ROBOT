@@ -1,4 +1,5 @@
-// Uno R3 / ATmega328P Optiboot, STK500v1 over an explicitly granted SerialPort.
+// Arduino Uno R1/R2/R3 / ATmega328P, 16 MHz, Uno Optiboot at 115200 baud.
+// Board revision and USB bridge descriptors are not used to select firmware.
 // This module never discovers ports or asks for browser device permissions.
 export const UNO_FLASH_LIMIT = 32256;
 export const UNO_PAGE_BYTES = 128;
@@ -20,7 +21,7 @@ const checkAbort = signal => { if (signal?.aborted) throw aborted(); };
  */
 export function parseUnoHex(text) {
     if (typeof text !== 'string' || !text.trim() || text.length > 262144 || text.includes('\0'))
-        throw error('UNO_HEX_INVALID', 'Chọn tệp Intel HEX hợp lệ dành cho Arduino Uno R3.');
+        throw error('UNO_HEX_INVALID', 'Chọn tệp Intel HEX hợp lệ dành cho Arduino Uno dùng ATmega328P.');
     const memory = new Uint8Array(UNO_FLASH_LIMIT).fill(255);
     const present = new Uint8Array(UNO_FLASH_LIMIT);
     let base = 0, ended = false, length = 0, count = 0;
@@ -35,7 +36,7 @@ export function parseUnoHex(text) {
             throw error('UNO_HEX_CHECKSUM', 'Tệp HEX không đúng độ dài hoặc checksum. Hãy biên dịch lại chương trình.');
         if (type === 0) {
             if (address + size > 65536 || base + address + size > UNO_FLASH_LIMIT)
-                throw error('UNO_HEX_ADDRESS', 'Firmware vượt vùng chương trình Uno R3 hoặc chạm vùng bootloader.');
+                throw error('UNO_HEX_ADDRESS', 'Firmware vượt vùng chương trình Arduino Uno hoặc chạm vùng bootloader.');
             for (let index = 0; index < size; index++) {
                 const target = base + address + index;
                 if (present[target]) throw error('UNO_HEX_OVERLAP', 'Tệp HEX chứa các vùng dữ liệu chồng lên nhau.');
@@ -50,12 +51,12 @@ export function parseUnoHex(text) {
             base = (record[4] * 256 + record[5]) * (type === 2 ? 16 : 65536);
         } else if (type === 3 || type === 5) {
             if (size !== 4 || address !== 0 || record.slice(4, 8).some(byte => byte !== 0))
-                throw error('UNO_HEX_ENTRY', 'Tệp HEX khai báo điểm chạy không phù hợp với Uno R3.');
-        } else throw error('UNO_HEX_RECORD', 'Loại bản ghi HEX này chưa được hỗ trợ cho Uno R3.');
+                throw error('UNO_HEX_ENTRY', 'Tệp HEX khai báo điểm chạy không phù hợp với Arduino Uno dùng ATmega328P.');
+        } else throw error('UNO_HEX_RECORD', 'Loại bản ghi HEX này chưa được hỗ trợ cho Arduino Uno.');
     }
     if (!ended) throw error('UNO_HEX_EOF', 'Tệp HEX thiếu bản ghi kết thúc; không nạp tệp chưa hoàn chỉnh.');
     if (!count || !present[0] || !present[1] || (memory[0] === 255 && memory[1] === 255))
-        throw error('UNO_HEX_RESET', 'Firmware thiếu mã khởi động tại địa chỉ đầu của Uno R3.');
+        throw error('UNO_HEX_RESET', 'Firmware thiếu mã khởi động tại địa chỉ đầu của Arduino Uno.');
     const pageCount = Math.ceil(length / UNO_PAGE_BYTES);
     return Object.freeze({ hex: text, bytes: memory.slice(0, pageCount * UNO_PAGE_BYTES), byteLength: length, addressedBytes: count, pageCount });
 }
@@ -101,13 +102,13 @@ class SerialBytes {
         if (this.failure) throw this.failure;
         if (this.bytes.length >= size) return Uint8Array.from(this.bytes.splice(0, size));
         const pending = new Promise((resolve, reject) => { this.waiter = { size, resolve, reject }; });
-        try { return await bounded(pending, milliseconds, signal, error('UNO_TIMEOUT', 'Bo không trả lời. Kiểm tra cáp dữ liệu, đúng Uno R3 và cổng đang chọn.')); }
+        try { return await bounded(pending, milliseconds, signal, error('UNO_TIMEOUT', 'Bo không trả lời. Kiểm tra cáp dữ liệu, cổng đang chọn và bộ nạp chuẩn Uno.')); }
         finally { this.waiter = null; }
     }
 }
 
 /**
- * Open, reset and flash an already-granted Uno R3 SerialPort. Every written
+ * Open, reset and flash an already-granted ATmega328P Uno SerialPort. Every written
  * page is read back before returning {verified:true}. The port is closed on
  * both success and failure. A cancelled/failed flash never returns success.
  * onProgress({phase,loaded,total,page,pageCount}) reports bytes, not a verdict.
@@ -116,7 +117,7 @@ export async function flashUno(port, hex, { signal, onProgress, responseTimeoutM
     const image = parseUnoHex(typeof hex === 'string' ? hex : hex?.hex);
     checkAbort(signal);
     if (!port || typeof port.open !== 'function' || typeof port.close !== 'function' || typeof port.setSignals !== 'function')
-        throw error('UNO_PORT_INVALID', 'Chọn cổng USB của Arduino Uno R3 trong trình duyệt hỗ trợ Web Serial.');
+        throw error('UNO_PORT_INVALID', 'Chọn cổng USB của Arduino Uno trong trình duyệt hỗ trợ Web Serial.');
     if (port.readable || port.writable) throw error('UNO_PORT_BUSY', 'Cổng đang mở. Dừng Serial Monitor hoặc ứng dụng đang dùng cổng rồi thử lại.');
     if (!Number.isFinite(responseTimeoutMs) || responseTimeoutMs < 50 || responseTimeoutMs > 5000)
         throw error('UNO_TIMEOUT_INVALID', 'Thời gian chờ cổng USB không hợp lệ.');
@@ -151,7 +152,7 @@ export async function flashUno(port, hex, { signal, onProgress, responseTimeoutM
                 error('UNO_WRITE_TIMEOUT', 'Cổng USB không nhận dữ liệu nạp.'));
             const response = await queue.read(answerBytes + 2, timeout, signal);
             if (response[0] !== 0x14 || response[response.length - 1] !== 0x10)
-                throw error('UNO_PROTOCOL', 'Bootloader trả lời không đúng giao thức Uno R3. Dừng nạp và kiểm tra loại bo.');
+                throw error('UNO_PROTOCOL', 'Bộ nạp của bo trả lời không đúng giao thức Arduino Uno đang hỗ trợ. Dừng nạp và kiểm tra loại bo.');
             return response.slice(1, -1);
         };
         let synced = false;
@@ -171,10 +172,10 @@ export async function flashUno(port, hex, { signal, onProgress, responseTimeoutM
                 }
             }
         }
-        if (!synced) throw error('UNO_SYNC_FAILED', 'Chưa kết nối được bootloader Uno R3. Đóng ứng dụng dùng cổng, kiểm tra bo/cáp rồi thử lại.');
+        if (!synced) throw error('UNO_SYNC_FAILED', 'Chưa kết nối được bộ nạp chuẩn Arduino Uno. Kiểm tra cáp dữ liệu, đóng ứng dụng dùng cổng rồi thử lại. Bo cần ATmega328P và bootloader Uno Optiboot; Uno R4 cần bộ nạp khác.');
         notify('checking');
         const signature = Array.from(await command([0x75], 3), byte => byte.toString(16).padStart(2, '0')).join('');
-        if (signature !== UNO_SIGNATURE) throw error('UNO_SIGNATURE_MISMATCH', 'Bo không trả về chữ ký ATmega328P của Uno R3. Firmware chưa được ghi.');
+        if (signature !== UNO_SIGNATURE) throw error('UNO_SIGNATURE_MISMATCH', 'Bo không trả về chữ ký chip ATmega328P mà bộ nạp Arduino Uno hỗ trợ. Firmware chưa được ghi.');
         await command([0x50]);
         for (let page = 0; page < image.pageCount; page++) {
             checkAbort(signal);
