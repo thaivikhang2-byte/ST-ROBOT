@@ -1,0 +1,185 @@
+/* A task-focused practice workspace; editor and account state stay in their modules. */
+#labView {
+  --practice-gap: 18px;
+  padding: 22px;
+  gap: var(--practice-gap);
+  color: var(--color-text);
+  scrollbar-gutter: stable;
+}
+#labView > *, .practice-arena > *, .practice-submission > * { flex-shrink: 0; min-width: 0; }
+.practice-kicker { margin: 0; font-size: .625rem; letter-spacing: .12em; font-weight: 700; color: var(--color-text-muted); }
+#labView .practice-overview { display: flex; align-items: center; justify-content: space-between; gap: 28px; }
+#labView .platform-intro { flex: 1 1 260px; padding: 0; min-width: 0; }
+#labView .platform-intro h2 { margin: 6px 0; font-size: clamp(1.2rem, 1rem + .5vw, 1.5rem); letter-spacing: -.025em; }
+#labView .platform-intro > p:last-child { margin: 0; color: var(--color-text-muted); font-size: .8125rem; }
+.practice-platforms { flex: 0 1 530px; min-width: 0; }
+.practice-control-label { display: block; font-weight: 600; font-size: .6875rem; color: var(--color-text-muted); margin-bottom: 7px; }
+#labView #labButtons { display: flex; gap: 5px; padding: 5px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
+#labView #labButtons button { flex: 1 1 80px; min-width: 0; min-height: 42px; padding: 7px 10px; border-color: transparent; border-radius: 8px; text-align: center; }
+#labView #labButtons button strong { font-size: .75rem; line-height: 1.5; }
+#labView #labButtons button small { display: none; }
+#labView #labButtons button[aria-pressed="true"] { background: var(--color-primary-soft); border-color: transparent; box-shadow: none; color: var(--color-primary); }
+#labView #labButtons button:not([aria-pressed="true"]):hover { background: var(--color-surface-muted); }
+#labView #labLearningPath { padding: 16px 18px 12px; border-radius: 14px; box-shadow: 0 1px 2px rgb(15 23 42 / .025); }
+#labView .lab-path-heading { gap: 12px; }
+#labView .lab-path-heading h2 { color: var(--color-text-muted); font-size: .75rem; font-weight: 600; }
+#labView .lab-path-count { padding: 3px 8px; border-radius: 99px; background: var(--color-primary-soft); font-size: .6875rem; }
+#labView .lab-path-list { gap: 7px; margin-top: 10px; }
+#labView .lab-path-list li { margin-top: 0; }
+#labView .lab-path-list button { min-height: 84px; border-color: var(--color-border); border-radius: 9px; padding: 10px; background: var(--color-bg); gap: 5px; }
+#labView .lab-path-list button strong { font-size: .75rem; font-weight: 600; line-height: 1.5; }
+#labView .lab-path-list button .small { font-size: .625rem; line-height: 1.4; }
+#labView .lab-path-list button[aria-current="step"] { background: var(--color-primary-soft); border-color: var(--color-primary); box-shadow: inset 0 2px 0 var(--color-primary); }
+#labView .lab-path-intro { margin-top: 8px; border-top: 0; }
+#labView .lab-path-intro > summary { padding: 2px 0; font-size: .6875rem; color: var(--color-text-muted); font-weight: 500; }
+#labView .lab-path-intro > p { margin-top: 10px; font-size: .8125rem; }
+#labView .practice-roadmap { position: sticky; top: -1px; z-index: 6; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 5px; border: 1px solid var(--color-border); border-radius: 11px; background: var(--color-surface); box-shadow: 0 4px 14px rgb(15 23 42 / .035); }
+#labView .practice-roadmap button { border: 0; background: transparent; min-height: 38px; padding: 6px; font-size: .75rem; color: var(--color-text-muted); border-radius: 7px; }
+#labView .practice-roadmap button span { width: 22px; height: 22px; flex-basis: 22px; background: var(--color-surface-muted); color: var(--color-text-muted); font-size: .6875rem; }
+#labView .practice-roadmap button[aria-current="location"] { background: var(--color-primary-soft); color: var(--color-primary); font-weight: 700; }
+#labView .practice-roadmap button[aria-current="location"] span { background: var(--color-primary); color: var(--color-on-primary); }
+.practice-arena { display: grid; grid-template-columns: minmax(300px, .85fr) minmax(0, 1.7fr); gap: var(--practice-gap); align-items: start; }
+#labView .practice-section-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 15px; }
+#labView .practice-section-heading p { margin: 0; }
+#labView .practice-section-heading h2 { margin: 4px 0 0; font-size: 1rem; line-height: 1.5; }
+.practice-section-number { display: inline-grid; place-items: center; width: 32px; height: 32px; flex: 0 0 32px; border: 1px solid var(--color-border); border-radius: 9px; color: var(--color-primary); background: var(--color-bg); font-size: .6875rem; font-weight: 700; }
+#labView #practiceMission { padding: 19px; border: 1px solid var(--color-border); border-radius: 14px; max-height: 880px; overflow: auto; scrollbar-width: thin; scrollbar-gutter: stable; }
+#labView #activePlatformLabel { color: var(--color-primary); font-size: .6875rem; line-height: 1.6; }
+#labView #practiceTitle { margin: 0 0 9px; font-size: 1.0625rem; line-height: 1.6; letter-spacing: -.015em; }
+#labView #exercise { margin: 0; font-size: .8125rem; color: var(--color-text-muted); }
+#labView #platformCapability { margin: 9px 0 0; font-size: .6875rem; }
+#labView #practiceHelp { margin-top: 16px; }
+#labView #practiceHelp > summary { font-size: .8125rem; padding: 13px 0; border-top: 1px solid var(--color-border); }
+#labView #practiceMission details > summary { font-size: .75rem; }
+#labView .lab-project-preparation { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+#labView .lab-project-preparation h3 { margin-top: 6px; font-size: .75rem; }
+#labView .lab-project-preparation li { font-size: .75rem; margin: 6px 0; }
+#labView .lab-step-controls { grid-template-columns: minmax(0,1fr) auto auto; gap: 6px; }
+#labView .lab-step-controls label { grid-column: 1/-1; margin: 0; font-size: .6875rem; color: var(--color-text-muted); }
+#labView .lab-step-controls select { font-size: .75rem; border-color: var(--color-border-control); background: var(--color-surface); padding: 9px; }
+#labView .lab-step-controls button { min-height: 32px; font-size: .6875rem; padding: 5px 9px; }
+#labView .lab-step-count { grid-column: 1; grid-row: 2; align-self: center; font-size: .6875rem; font-weight: 500; }
+#labView .lab-project-step { margin: 12px 0; padding: 14px; border: 0; border-left: 2px solid var(--color-primary); border-radius: 0 8px 8px 0; background: var(--color-bg); }
+#labView .lab-project-step h4 { font-size: .8125rem; line-height: 1.7; margin: 0 0 8px; }
+#labView .lab-step-number { width: 22px; min-width: 22px; height: 22px; margin-right: 6px; font-size: .6875rem; border-radius: 6px; }
+#labView .lab-project-step > p { font-size: .875rem; line-height: 1.8; }
+#labView .lab-step-check { padding: 10px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 7px; font-size: .75rem; }
+#labView .lab-step-confirm { margin: 13px 0 0; padding-top: 11px; border-top: 1px solid var(--color-border); font-size: .75rem; font-weight: 500; line-height: 1.6; }
+#labView #practiceMission > label { margin: 18px 0 7px; font-size: .75rem; font-weight: 600; }
+#labView #practiceMission > textarea { font-size: .8125rem; }
+#labView #sampleCodeActions { margin-top: 14px; padding: 10px 0; border-width: 1px 0; border-radius: 0; gap: 6px; }
+#labView #sampleCodeActions > span { flex: 1 1 100%; font-size: .6875rem; font-weight: 600; color: var(--color-text-muted); }
+#labView #sampleCodeActions select { flex-basis: 100%; width: 100%; }
+#labView #sampleCodeActions button { font-size: .6875rem; min-height: 33px; flex: 1; padding: 5px 8px; }
+#labView #sampleCodeBox { font-size: .75rem; }
+#labView .practice-instructions { grid-template-columns: 1fr; gap: 10px; font-size: .8125rem; }
+#labView .practice-navigation > button { width: 100%; margin-top: 4px; }
+.practice-studio { min-width: 0; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface); overflow: hidden; }
+#labView .practice-studio .lab-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 15px 16px; border-bottom: 1px solid var(--color-border); }
+.practice-studio-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+#labView .practice-studio-title h2 { margin: 3px 0 0; font-size: .9375rem; line-height: 1.5; }
+#labView .lab-heading .lab-actions { justify-content: flex-end; gap: 5px; }
+#labView .lab-heading .lab-actions > * { min-height: 32px; padding: 5px 8px; font-size: .6875rem; border-radius: 6px; white-space: nowrap; }
+#labView .lab-heading .lab-actions > a { text-decoration: none; border: 1px solid var(--color-border-control); color: var(--color-primary); background: var(--color-surface); }
+#labView .lab-heading .lab-actions > button:first-child { display: none; }
+#labView #platformHelp { margin: 0; padding: 10px 16px; border-radius: 0; border-bottom: 1px solid var(--color-border); font-size: .6875rem; background: var(--color-primary-soft); color: var(--color-text-muted); }
+#labView .practice-canvas { min-width: 0; background: var(--color-surface-muted); }
+#labView #practiceFrame { width: 100%; height: clamp(520px, 72dvh, 720px); }
+#labView #localLab { padding: 14px; }
+#labView #microbitEditorTools { margin: 0; padding: 12px 16px; border: 0; border-radius: 0; border-bottom: 1px solid var(--color-border); }
+#labView #microbitEditorTools p { margin: 0 0 7px; font-size: .6875rem; }
+#labView #microbitEditorTools button { font-size: .6875rem; min-height: 32px; padding: 5px 8px; }
+.practice-studio-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 16px; border-top: 1px solid var(--color-border); color: var(--color-text-muted); font-size: .6875rem; }
+#labView .practice-studio-footer button { border: 0; padding: 4px; min-height: 30px; color: var(--color-primary); font-size: .75rem; font-weight: 600; }
+.practice-submission { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--practice-gap); align-items: start; }
+#labView .practice-submission > .ws-card { margin: 0; border-radius: 14px; padding: 22px; }
+#labView .practice-section-description { margin: -4px 0 20px; color: var(--color-text-muted); font-size: .8125rem; }
+#labView #labProjectReview > h3 { margin: 18px 0 8px; font-size: .875rem; }
+#labView #labProjectReview > p { color: var(--color-text-muted); font-size: .75rem; }
+#labView .lab-test-case { margin: 13px 0; padding: 14px; border-color: var(--color-border); border-radius: 9px; background: var(--color-bg); }
+#labView .lab-test-case h4 { font-size: .8125rem; line-height: 1.7; }
+#labView .lab-test-case label { font-size: .75rem; font-weight: 500; }
+#labView .lab-test-case textarea { background: var(--color-surface); }
+#labView #labProjectReview > label { font-weight: 600; font-size: .75rem; margin-top: 20px; }
+#labView #labProjectChecklist { font-size: .75rem; color: var(--color-text-muted); margin: 15px 0; }
+#labView #labProjectReview > .lab-actions { display: grid; grid-template-columns: 1fr; }
+#labView #labProjectReview button { width: 100%; }
+#labView #labProjectStatus { margin-top: 14px; }
+#labView #lessonKnowledgeReview { margin-top: 22px; }
+#labView #lessonKnowledgeReview > summary { padding: 14px 0; font-size: .8125rem; line-height: 1.7; }
+#labView #lessonKnowledgeReview > label { font-size: .75rem; font-weight: 600; margin-top: 18px; }
+#labView #lessonKnowledgeReview textarea, #labView #lessonKnowledgeReview select { font-size: .8125rem; }
+#labView .completion-checklist { font-size: .75rem; color: var(--color-text-muted); }
+#labView #completeLesson { width: 100%; }
+#labView #assessment .answer { background: var(--color-surface); font-size: .8125rem; }
+#labView #assessment #quizQuestion { font-size: .875rem; }
+#labView [tabindex="-1"] { scroll-margin-top: 72px; }
+body[data-learning-view="lab"] .ws-banner { display: none; }
+body[data-learning-view="lab"] .ws-head { padding: 10px 20px; }
+body[data-learning-view="lab"] .ws-brand > .icon { width: 26px; height: 26px; }
+body[data-learning-view="lab"] .ws-side { width: 220px; }
+body[data-learning-view="lab"] .ws-side-head { padding: 16px; }
+body[data-learning-view="lab"] .ws-side-head h2 { font-size: .8125rem; }
+body[data-learning-view="lab"] .lesson-item { padding: 10px 8px; font-size: .75rem; }
+body[data-learning-view="lab"] .lesson-item small { font-size: .625rem; }
+@media (min-width: 1700px) {
+  .practice-arena { grid-template-columns: minmax(340px, .75fr) minmax(0, 1.8fr); }
+  #labView #practiceMission { max-height: 940px; }
+}
+@media (max-width: 1240px) {
+  #labView { padding: 16px; --practice-gap: 14px; }
+  #labView .practice-overview { gap: 14px; }
+  .practice-platforms { flex-basis: 400px; }
+  .practice-arena { grid-template-columns: minmax(0, 1fr); }
+  #labView #practiceMission { max-height: none; overflow: visible; scrollbar-gutter: auto; }
+  #labView .lab-project-preparation { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  #labView .lab-heading .lab-actions > button:first-child { display: block; }
+}
+@media (max-width: 1000px) {
+  .practice-submission { grid-template-columns: minmax(0, 1fr); }
+  #labView .practice-overview { align-items: stretch; flex-direction: column; gap: 16px; }
+  #labView .platform-intro, .practice-platforms { flex-basis: auto; }
+  #labView .lab-path-list { grid-template-columns: repeat(5, minmax(155px, 1fr)); padding-bottom: 8px; }
+}
+@media (max-width: 700px) {
+  body[data-learning-view="lab"] .ws-side { width: 100%; }
+  body[data-learning-view="lab"] .ws-head { padding: 10px 14px; }
+  body[data-learning-view="lab"] .ws-brand { width: auto; }
+  body[data-learning-view="lab"] .ws-head > button { font-size: .6875rem; padding: 7px 9px; }
+  body[data-learning-view="lab"] .ws-eyebrow span { display: none; }
+  body[data-learning-view="lab"] .ws-side-head { padding: 12px 14px; align-items: center; }
+  body[data-learning-view="lab"] .ws-side-scroll { display: flex; flex-direction: column; }
+  body[data-learning-view="lab"] .course-picker { padding: 10px 14px; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 10px; align-items: end; }
+  body[data-learning-view="lab"] .course-picker label { grid-column: 1/-1; margin: 0; font-size: .6875rem; }
+  body[data-learning-view="lab"] .course-picker button { margin: 0; font-size: .625rem; padding: 6px; min-height: 38px; }
+  body[data-learning-view="lab"] #lessonList { padding: 0 14px 10px; }
+  body[data-learning-view="lab"] .lesson-item { min-width: 160px; max-width: 185px; gap: 7px; padding: 8px; }
+  body[data-learning-view="lab"] .lesson-item > span:last-child { display: block; }
+  body[data-learning-view="lab"] .lesson-item small { margin-top: 4px; }
+  body[data-learning-view="lab"] .lesson-number { width: 22px; height: 22px; flex-basis: 22px; font-size: .6875rem; }
+  body[data-learning-view="lab"] .ws-pdf { padding: 8px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  body[data-learning-view="lab"] .ws-pdf p { margin: 0; font-size: .6875rem; }
+  body[data-learning-view="lab"] .ws-pdf button { min-height: 30px; padding: 4px 7px; font-size: .625rem; max-width: 62%; }
+  #labView { padding: 16px 12px 88px; --practice-gap: 14px; }
+  #labView .platform-intro h2 { font-size: 1.25rem; }
+  #labView .platform-intro > p:last-child { font-size: .8125rem; }
+  #labView #labButtons { flex-wrap: wrap; border-radius: 10px; }
+  #labView #labButtons button { flex-basis: 110px; min-height: 42px; }
+  #labView #labLearningPath { padding: 14px 12px 10px; }
+  #labView .lab-path-heading h2 { font-size: .6875rem; flex: 1; }
+  #labView .lab-path-list { grid-template-columns: repeat(5, 155px); }
+  #labView .practice-roadmap { position: sticky; top: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 4px; }
+  #labView .practice-roadmap button { gap: 4px; flex-direction: column; font-size: .625rem; min-height: 51px; }
+  #labView .practice-roadmap button span { width: 19px; height: 19px; flex-basis: 19px; font-size: .625rem; }
+  #labView #practiceMission { padding: 16px; }
+  #labView .lab-project-preparation { grid-template-columns: minmax(0, 1fr); }
+  #labView .practice-studio .lab-heading { flex-wrap: wrap; padding: 14px; gap: 12px; }
+  #labView .lab-heading .lab-actions { justify-content: flex-start; width: 100%; }
+  #labView .lab-heading .lab-actions > * { flex: 1 1 auto; text-align: center; min-height: 38px; font-size: .6875rem; }
+  #labView #practiceFrame { height: 570px; }
+  #labView .practice-submission > .ws-card { padding: 17px; }
+  #labView #platformHelp { padding: 11px 14px; }
+  #labView textarea, #labView input[type="url"] { font-size: 1rem !important; }
+  .practice-studio-footer { padding: 11px 14px; }
+}
+@media (prefers-reduced-motion: reduce) { #labView { scroll-behavior: auto; } }

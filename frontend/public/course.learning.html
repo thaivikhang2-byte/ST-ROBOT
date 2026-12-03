@@ -12,7 +12,9 @@
   <link rel="stylesheet" href="../src/vendor/katex/katex.min.css?v=ai-render-v14">
   <link rel="stylesheet" href="../src/assets/css/ai-message.css?v=ai-render-v14">
   <link rel="stylesheet" href="../src/assets/css/pages/selfstudy.css?v=lab-compact-v1">
-  <link rel="stylesheet" href="../src/assets/css/pages/hardware.css?v=hardware-v1">
+  <link rel="stylesheet" href="../src/assets/css/pages/hardware.css?v=practice-ui-v1">
+  <link rel="stylesheet" href="../src/assets/css/pages/practice-save.css?v=practice-ui-v1">
+  <link rel="stylesheet" href="../src/assets/css/pages/practice.css?v=practice-ui-v1">
   <link rel="stylesheet" href="../src/assets/css/floating-tutor.css?v=workspace-v16">
   <link rel="stylesheet" href="../src/assets/css/tutor-attachments.css?v=screen-region-v2">
   <link rel="stylesheet" href="../src/modules/learning/learning-theory.css?v=workspace-v16">
@@ -68,24 +70,28 @@
 
         </div>
         <div id="labView" hidden>
-          <div class="platform-intro"><h2>Thực hành bài học</h2><p class="small">Chọn công cụ bên dưới. Hướng dẫn, mã mẫu và cách lưu bài sẽ đổi theo công cụ bạn chọn.</p></div>
-          <div id="labButtons" class="toolbar platform-selector" role="group" aria-label="Nền tảng thực hành cho khóa học"></div>
+          <header class="practice-overview">
+            <div class="platform-intro"><p class="practice-kicker">HỌC QUA THỰC HÀNH</p><h2>Không gian thực hành</h2><p>Đọc từng bước, thử trên lab và giữ lại bài làm của bạn.</p></div>
+            <div class="practice-platforms"><span class="practice-control-label">Công cụ thực hành</span><div id="labButtons" class="toolbar platform-selector" role="group" aria-label="Nền tảng thực hành cho khóa học"></div></div>
+          </header>
           <section id="labLearningPath" class="ws-card glass-panel" aria-label="Năm bài thực hành từ dễ đến khó"></section>
-          <nav class="practice-roadmap" aria-label="Các bước thực hành"><button type="button" onclick="focusPracticePart('practiceMission')"><span>1</span> Hướng dẫn</button><button type="button" onclick="focusPracticePart(frameKey==='local'?'localLab':'frameHost')"><span>2</span> Chạy thử</button><button type="button" onclick="focusPracticePart('labWorkspace')"><span>3</span> Lưu bài</button><button type="button" onclick="focusPracticePart('assessment')"><span>4</span> Kiểm tra</button></nav>
-          <section class="ws-card glass-panel" id="practiceMission">
-            <p class="ws-eyebrow" id="activePlatformLabel">Nhiệm vụ của bạn</p><h2 id="practiceTitle"></h2><p id="exercise"></p><p id="platformCapability" class="small"></p>
-            <details id="practiceHelp" open><summary>1. Chuẩn bị và thực hiện</summary><div id="labProjectInstructions"></div><div id="legacyPracticeInstructions"><div class="practice-instructions"><section><h3>Chuẩn bị</h3><ol id="platformSetupSteps"></ol></section><section><h3>Các bước thực hiện</h3><ol id="practiceSteps"></ol></section></div><h3>Kết quả cần kiểm tra</h3><ul id="platformExpected"></ul><details><summary>Xử lý lỗi thường gặp</summary><ul id="platformTroubleshooting"></ul></details></div><details><summary>Thử thêm và đối chiếu</summary><p id="labGuide"></p><p id="platformComparisonMission"></p><ul id="platformComparisonMeasures"></ul><p id="platformComparisonLimit" class="small"></p></details></details>
+          <nav class="practice-roadmap" aria-label="Các bước thực hành"><button type="button" data-practice-section="guide" onclick="focusPracticePart('practiceMission')" aria-current="location"><span>1</span> Hướng dẫn</button><button type="button" data-practice-section="lab" onclick="focusPracticePart(frameKey==='local'?'localLab':'frameHost')"><span>2</span> Bàn thực hành</button><button type="button" data-practice-section="save" onclick="focusPracticePart('labWorkspace')"><span>3</span> Lưu bài</button><button type="button" data-practice-section="review" onclick="focusPracticePart('assessment')"><span>4</span> Kiểm tra</button></nav>
+          <div class="practice-arena">
+          <section class="ws-card glass-panel practice-guide" id="practiceMission" aria-label="Hướng dẫn bài thực hành">
+            <div class="practice-section-heading"><span class="practice-section-number">01</span><p class="ws-eyebrow" id="activePlatformLabel">Hướng dẫn</p></div><h2 id="practiceTitle"></h2><p id="exercise"></p><p id="platformCapability" class="small"></p>
+            <details id="practiceHelp" open><summary>Hướng dẫn từng bước</summary><div id="labProjectInstructions"></div><div id="legacyPracticeInstructions"><div class="practice-instructions"><section><h3>Chuẩn bị</h3><ol id="platformSetupSteps"></ol></section><section><h3>Các bước thực hiện</h3><ol id="practiceSteps"></ol></section></div><h3>Kết quả cần kiểm tra</h3><ul id="platformExpected"></ul><details><summary>Xử lý lỗi thường gặp</summary><ul id="platformTroubleshooting"></ul></details></div><details><summary>Thử thêm và đối chiếu</summary><p id="labGuide"></p><p id="platformComparisonMission"></p><ul id="platformComparisonMeasures"></ul><p id="platformComparisonLimit" class="small"></p></details></details>
             <label for="prediction">Trước khi chạy: bạn sẽ thử đầu vào nào, dự kiến kết quả ra sao?</label>
             <textarea id="prediction" rows="2" maxlength="2000" placeholder="Ví dụ: đặt thời gian bật 200 ms, tắt 800 ms; dự kiến LED nháy một lần mỗi giây."></textarea>
             <div id="sampleCodeActions" class="code-box-head"><span id="codeLangLabel">Mã nguồn mẫu</span><select id="codeVariantSelect" aria-label="Môi trường của mã mẫu" hidden></select><button type="button" onclick="copySampleCode()">Sao chép mã mẫu</button><button type="button" onclick="downloadSampleCode()">Tải mã mẫu</button></div>
             <details id="sampleCodeDetails"><summary>Xem toàn bộ mã mẫu</summary><p class="small" id="codeEnvironmentNote"></p><div class="code-box"><pre id="sampleCodeBox" class="notranslate" translate="no" lang="en"></pre></div></details>
-            <div class="lab-actions practice-navigation"><button type="button" class="btn--primary" onclick="focusPracticePart(frameKey==='local'?'localLab':'frameHost')">2. Đến bàn thực hành ↓</button></div>
+            <div class="lab-actions practice-navigation"><button type="button" class="btn--primary" onclick="focusPracticePart(frameKey==='local'?'localLab':'frameHost')">Đến bàn thực hành →</button></div>
           </section>
+          <section class="practice-studio" aria-label="Bàn thực hành tương tác">
           <div class="lab-heading">
-            <div><p class="ws-eyebrow">2. Chạy thử</p><h2 id="labBoxTitle"></h2></div>
+            <div class="practice-studio-title"><span class="practice-section-number">02</span><div><p class="practice-kicker">BÀN THỰC HÀNH</p><h2 id="labBoxTitle"></h2></div></div>
             <div class="lab-actions">
               <button type="button" onclick="focusPracticePart('practiceMission')">Xem nhiệm vụ ↑</button>
-              <a id="labExternalBtn" class="btn btn--primary btn--sm" target="_blank" rel="noopener noreferrer">Mở riêng ở tab ngoài ↗</a>
+              <a id="labExternalBtn" class="btn btn--sm" target="_blank" rel="noopener noreferrer">Mở tab riêng ↗</a>
               <button id="labReloadBtn" type="button" onclick="reloadLabFrame()" hidden>Tải lại khung</button>
               <button id="labFullscreenBtn" type="button" onclick="fullscreenLabFrame()" hidden>Toàn màn hình</button>
             </div>
@@ -96,11 +102,15 @@
             <div class="lab-actions"><button id="microbitDownloadBtn" type="button" disabled onclick="downloadMicrobitSource()">Tải mã đã lưu (.py)</button><button id="microbitResetBtn" type="button" onclick="document.getElementById('microbitResetDialog').showModal()">Nạp lại mã bài học</button></div>
           </div>
           <p id="platformHelp" class="lab-platform-help" role="status" aria-live="polite"></p>
-          <div id="frameHost"></div><div id="localLab" hidden></div>
+          <div class="practice-canvas"><div id="frameHost"></div><div id="localLab" hidden></div></div>
+          <div class="practice-studio-footer"><span>Giữ lại kết quả sau mỗi lần thử.</span><button type="button" onclick="focusPracticePart('labWorkspace')">Lưu bài làm ↓</button></div>
+          </section>
+          </div>
           <section id="hardwareWorkspace" aria-label="Nạp chương trình vào bộ kit thật" hidden></section>
+          <div class="practice-submission">
           <section id="labWorkspace" class="ws-card glass-panel" aria-label="Bài thực hành của tôi"></section>
-          <section class="ws-card glass-panel" id="assessment">
-            <h2>4. Ghi kết quả và kiểm tra</h2>
+          <section class="ws-card glass-panel practice-review" id="assessment">
+            <div class="practice-section-heading"><span class="practice-section-number">04</span><div><p class="practice-kicker">SAU KHI CHẠY THỬ</p><h2>Ghi kết quả và kiểm tra</h2></div></div><p class="practice-section-description">Ghi điều bạn quan sát được và đối chiếu với mục tiêu của bài.</p>
             <div id="labProjectReview"></div>
             <details id="lessonKnowledgeReview" open><summary>Kiểm tra kiến thức của bài học và hồ sơ khóa</summary>
             <label for="practiceSource">Bạn thực hành bằng</label><select id="practiceSource"><option value="">Chọn nơi bạn vừa thực hành</option><option value="local-model">Bàn mô hình trong web</option><option value="external">Editor / lab nhúng hoặc mở riêng</option><option value="hardware">Bộ kit thật</option></select>
@@ -123,6 +133,7 @@
             <p class="small">Tiến độ ghi nhận việc bạn tự báo cáo và làm kiểm tra. Kết quả từ editor hoặc kit do bạn ghi lại; bàn mô hình ghi thao tác theo quy tắc của từng bài.</p>
             </details>
           </section>
+          </div>
         </div>
       </section>
 
@@ -143,10 +154,10 @@
   <script type="module" src="../src/app.js?v=ai-spending-v1"></script>
   <script type="module">import { MicrobitEditorBridge } from '../src/modules/learning/MicrobitEditorBridge.js?v=account-sync-v1'; window.STROBOT_MICROBIT_BRIDGE = MicrobitEditorBridge;</script>
 <script type="module">import { mountLessonBench } from '../src/modules/learning/LessonBench.js?v=guided-learning-v15'; import * as portfolio from '../src/modules/learning/PracticePortfolio.js?v=hardware-v1'; window.STROBOT_MOUNT_LESSON_BENCH=mountLessonBench; window.STROBOT_PRACTICE_PORTFOLIO=portfolio;</script>
-<script type="module">import { LabWorkspacePanel } from '../src/modules/learning/LabWorkspace.js?v=lab-embed-v3'; import { LabFileStore } from '../src/services/LabFileStore.js?v=lab-files-v2'; window.STROBOT_LAB_WORKSPACE=LabWorkspacePanel; window.STROBOT_LAB_FILE_STORE=LabFileStore;</script>
+<script type="module">import { LabWorkspacePanel } from '../src/modules/learning/LabWorkspace.js?v=practice-ui-v1'; import { LabFileStore } from '../src/services/LabFileStore.js?v=lab-files-v2'; window.STROBOT_LAB_WORKSPACE=LabWorkspacePanel; window.STROBOT_LAB_FILE_STORE=LabFileStore;</script>
 <script type="module">import { getPlatformGuide } from '../src/modules/learning/PlatformGuides.js?v=lab-paths-v1'; window.STROBOT_PLATFORM_GUIDE=getPlatformGuide;</script>
 <script type="module">import { LabLearningPanel } from '../src/modules/learning/LabLearningPanel.js?v=lab-compact-v1'; window.STROBOT_LAB_LEARNING_PANEL=LabLearningPanel;</script>
-<script type="module">import { HardwarePanel } from '../src/modules/hardware/HardwarePanel.js?v=uno-family-v2'; import { createHardwareController } from '../src/modules/hardware/HardwareController.js?v=uno-family-v2'; import { normalizeHardwareWork } from '../src/modules/hardware/HardwareWork.js?v=hardware-v1'; window.STROBOT_HARDWARE={HardwarePanel,createHardwareController,normalizeHardwareWork};</script>
+<script type="module">import { HardwarePanel } from '../src/modules/hardware/HardwarePanel.js?v=practice-ui-v1'; import { createHardwareController } from '../src/modules/hardware/HardwareController.js?v=uno-family-v2'; import { normalizeHardwareWork } from '../src/modules/hardware/HardwareWork.js?v=hardware-v1'; window.STROBOT_HARDWARE={HardwarePanel,createHardwareController,normalizeHardwareWork};</script>
 <script src="../src/data/curriculum.js?v=workspace-v16"></script>
 <script src="../src/data/lesson-pdfs.js?v=workspace-v16"></script>
 <script id="lab-platform-data" data-lab-version="38eae86c2a95">
@@ -403,6 +414,7 @@ function renderLabButtons() {
  }));
 }
 function switchMainTab(t) {
+ document.body.dataset.learningView=t;
  $('theoryView').hidden=t!=='theory';$('labView').hidden=t!=='lab';
  $('theoryView').style.display=t==='theory'?'block':'none';
  $('labView').style.display=t==='lab'?'flex':'none';
@@ -519,7 +531,13 @@ async function previewPortfolioImport(){
  try{if(file.size>window.STROBOT_PRACTICE_PORTFOLIO.limits.backupBytes)throw Error('Tệp vượt dung lượng cho phép.');const parsed=window.STROBOT_PRACTICE_PORTFOLIO.parseCourseBackup(await file.text(),selectedCourse);if(!writableWorkspace()||ownerId!==learningStorage.ownerId||course!==selectedCourse)return;pendingImport={...parsed,ownerId};$('portfolioImportPreview').textContent=course.name+' · '+Object.keys(pendingImport.records).length+' bài có trong tệp.';$('portfolioImportDialog').showModal()}catch(e){pendingImport=null;toast('Tệp chưa được khôi phục: '+e.message)}
 }
 function downloadSampleCode(){const selected=activePlatformGuide?.codeExamples.find(e=>e.id===$('codeVariantSelect').value);if(selected)downloadBlob(new Blob([selected.code],{type:'text/plain;charset=utf-8'}),course.id+'-'+lesson().id+'-'+activePlatformGuide.platformKey+'.'+selected.extension)}
-function focusPracticePart(id){const target=$(id);target.tabIndex=-1;target.scrollIntoView({block:'start'});target.focus({preventScroll:true})}
+function focusPracticePart(id){
+ const target=$(id);if(!target)return;
+ for(let parent=target.parentElement;parent&&parent!==$('labView');parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
+ const section=id==='practiceMission'?'guide':['frameHost','localLab'].includes(id)?'lab':id==='labWorkspace'?'save':id==='assessment'?'review':null;
+ if(section)document.querySelectorAll('[data-practice-section]').forEach(button=>{if(button.dataset.practiceSection===section)button.setAttribute('aria-current','location');else button.removeAttribute('aria-current')});
+ target.tabIndex=-1;target.scrollIntoView({block:'start',behavior:'instant'});target.focus({preventScroll:true});
+}
 function prepareTutorQuestion(kind){
  const r=record(),title=lesson().title;
  const prompts={simple:'Giải thích bài “'+title+'” bằng lời dễ hiểu cho người mới, kèm một ví dụ nhỏ.',hint:'Tôi đang làm bài “'+title+'”. Hãy gợi ý bước tiếp theo và hỏi tôi một câu để tự suy nghĩ, chưa đưa toàn bộ lời giải.',result:'Tôi đang làm bài “'+title+'”.\nDự đoán: '+(r.prediction||'(tôi sẽ bổ sung)')+'\nQuan sát: '+(r.observation||'(tôi sẽ bổ sung)')+'\nGiải thích của tôi: '+(r.explanation||'(tôi sẽ bổ sung)')+'\nHãy giúp tôi đối chiếu lập luận và đề xuất một lần thử tiếp theo.'};

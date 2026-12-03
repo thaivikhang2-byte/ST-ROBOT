@@ -61,28 +61,39 @@ export class LabWorkspacePanel {
         this.build();
     }
     build() {
-        this.scopeLabel = element('p', '', 'small');
-        this.status = element('p', 'Đang mở bài làm…', 'small'); this.status.id = 'labWorkStatus'; this.status.setAttribute('role', 'status'); this.status.setAttribute('aria-live', 'polite');
-        this.signIn = element('div'); this.signIn.id = 'labWorkSignInNotice'; this.signIn.hidden = true;
+        const header = element('div', undefined, 'lab-save-header');
+        const heading = element('div'); heading.append(element('p', 'BÀI LÀM CỦA BẠN', 'lab-save-eyebrow'), element('h2', 'Lưu bài thực hành'));
+        const title = element('div', undefined, 'lab-save-title'); title.append(element('span', '03', 'lab-save-index'), heading);
+        header.append(title, element('span', 'Theo tài khoản', 'lab-save-badge'));
+        this.scopeLabel = element('p', '', 'small lab-save-scope');
+        this.status = element('p', 'Đang mở bài làm…', 'small lab-save-status'); this.status.id = 'labWorkStatus'; this.status.setAttribute('role', 'status'); this.status.setAttribute('aria-live', 'polite');
+        this.signIn = element('div', undefined, 'lab-save-sign-in'); this.signIn.id = 'labWorkSignInNotice'; this.signIn.hidden = true;
         this.signIn.append(element('p', 'Đăng nhập để lưu bài thực hành vào tài khoản và mở lại trên thiết bị khác. Bạn vẫn có thể xem bài và dùng các mô hình thực hành.'));
         const signInLink = element('a', 'Đăng nhập để lưu bài', 'btn btn--primary'); signInLink.id = 'labWorkSignIn'; signInLink.href = 'account.html'; this.signIn.append(signInLink);
-        this.fieldset = element('fieldset'); Object.assign(this.fieldset.style, { border: '0', padding: '0', minWidth: '0' });
+        this.fieldset = element('fieldset', undefined, 'lab-save-form'); Object.assign(this.fieldset.style, { border: '0', padding: '0', minWidth: '0' });
         this.method = element('p', '', 'lab-work-method'); this.method.id = 'labWorkMethod';
-        this.saveSteps = element('ol'); this.saveSteps.id = 'labWorkSaveSteps'; this.fieldset.append(this.method, this.saveSteps);
-        const field = (label, control) => { const title = element('label', label); title.htmlFor = control.id; this.fieldset.append(title, control); return title; };
+        const guide = element('details', undefined, 'lab-save-guide'); guide.append(element('summary', 'Cách lưu bài trên công cụ đang chọn'));
+        this.saveSteps = element('ol'); this.saveSteps.id = 'labWorkSaveSteps'; guide.append(this.method, this.saveSteps); this.fieldset.append(guide);
+        const fields = element('div', undefined, 'lab-save-fields');
+        const notesGroup = element('div', undefined, 'lab-save-notes');
+        const projectGroup = element('div', undefined, 'lab-save-project');
+        fields.append(notesGroup, projectGroup); this.fieldset.append(fields);
+        const field = (label, control, parent) => { const title = element('label', label); title.htmlFor = control.id; parent.append(title, control); return title; };
         this.notes = element('textarea'); this.notes.id = 'labWorkNotes'; this.notes.rows = 3; this.notes.maxLength = LAB_WORK_LIMITS.notes;
-        this.notesLabel = field('Ghi chú để tiếp tục bài', this.notes);
-        this.experiment = element('button', 'Nhận kết quả từ bàn thực hành'); this.experiment.id = 'labWorkExperiment'; this.experiment.type = 'button'; this.experiment.hidden = true; this.fieldset.append(this.experiment);
-        this.url = element('input'); this.url.id = 'labWorkProjectUrl'; this.url.type = 'url'; this.url.maxLength = LAB_WORK_LIMITS.projectUrl; this.url.placeholder = 'https://wokwi.com/projects/…'; this.urlLabel = field('Liên kết dự án của bạn', this.url);
-        this.openProject = element('button', 'Mở dự án trong lab'); this.openProject.id = 'labWorkOpenProject'; this.openProject.type = 'button'; this.openProject.hidden = true; this.fieldset.append(this.openProject);
+        this.notesLabel = field('Ghi chú để tiếp tục bài', this.notes, notesGroup);
+        this.experiment = element('button', 'Nhận kết quả từ bàn thực hành'); this.experiment.id = 'labWorkExperiment'; this.experiment.type = 'button'; this.experiment.hidden = true; notesGroup.append(this.experiment);
+        this.url = element('input'); this.url.id = 'labWorkProjectUrl'; this.url.type = 'url'; this.url.maxLength = LAB_WORK_LIMITS.projectUrl; this.url.placeholder = 'https://wokwi.com/projects/…'; this.urlLabel = field('Liên kết dự án của bạn', this.url, projectGroup);
+        this.openProject = element('button', 'Mở dự án trong lab'); this.openProject.id = 'labWorkOpenProject'; this.openProject.type = 'button'; this.openProject.hidden = true; projectGroup.append(this.openProject);
         this.openProject.addEventListener('click', () => {
             if (!this.ready || !this.isCurrent(this.context) || typeof this.onOpenProject !== 'function') return;
             try { this.onOpenProject(this.context, this.url.value.trim()); }
             catch (error) { this.status.textContent = error?.message || 'Chưa mở được dự án. Kiểm tra lại liên kết Wokwi.'; }
         });
-        this.privacy = element('p', 'ST-Robot lưu liên kết trong tài khoản của bạn. Quyền xem dự án ở nền tảng ngoài do bạn đặt; liên kết chia sẻ có thể công khai.', 'small'); this.privacy.hidden = true; this.fieldset.append(this.privacy);
+        this.privacy = element('p', 'ST-Robot lưu liên kết trong tài khoản của bạn. Quyền xem dự án ở nền tảng ngoài do bạn đặt; liên kết chia sẻ có thể công khai.', 'small'); this.privacy.hidden = true; projectGroup.append(this.privacy);
         this.fileArea = element('div', undefined, 'lab-work-files');
-        const fileLabel = element('label', 'Thêm tệp bài làm', 'portfolio-import');
+        const fileHeading = element('div', undefined, 'lab-save-file-heading');
+        fileHeading.append(element('h3', 'Tệp dự án và minh chứng'), element('p', 'Giữ tệp gốc để mở lại bài; thêm ảnh hoặc tài liệu để ghi lại kết quả.', 'small'));
+        const fileLabel = element('label', 'Thêm tệp bài làm', 'portfolio-import lab-save-upload');
         this.attachments = element('input'); this.attachments.id = 'labWorkFiles'; this.attachments.type = 'file'; this.attachments.multiple = true;
         fileLabel.htmlFor = this.attachments.id; fileLabel.append(this.attachments);
         this.fileList = element('ul'); this.fileList.id = 'labWorkFileList';
@@ -91,8 +102,11 @@ export class LabWorkspacePanel {
         this.fileStatus = element('p', '', 'small'); this.fileStatus.id = 'labWorkFileStatus'; this.fileStatus.setAttribute('role', 'status'); this.fileStatus.setAttribute('aria-live', 'polite');
         this.cancelUpload = element('button', 'Hủy tải tệp'); this.cancelUpload.type = 'button'; this.cancelUpload.id = 'labWorkCancelUpload'; this.cancelUpload.hidden = true;
         this.cancelUpload.addEventListener('click', () => this.uploadController?.abort());
-        this.fileArea.append(fileLabel, this.fileLimits, element('p', 'Ảnh, PDF, tài liệu, video, mã nguồn và các tệp khác đều được nhận. Tệp được lưu vào tài khoản khi tải lên hoàn tất.', 'small'), this.fileUsage, this.fileStatus, this.cancelUpload, this.fileList); this.fieldset.append(this.fileArea);
-        const details = this.sourceDetails = element('details'); details.id = 'labWorkSourceDetails'; details.append(element('summary', 'Bản sao mã nguồn'));
+        this.fileArea.append(fileHeading, fileLabel, this.fileLimits, element('p', 'Nhận mọi định dạng tệp. Tệp được lưu vào tài khoản khi tải lên hoàn tất.', 'small'), this.fileUsage, this.fileStatus, this.cancelUpload, this.fileList); this.fieldset.append(this.fileArea);
+        const actions = element('div', undefined, 'lab-actions lab-save-actions');
+        this.save = element('button', 'Lưu bài thực hành', 'btn--primary'); this.save.id = 'labWorkSave'; this.save.type = 'button';
+        this.restore = element('button', 'Xem bản đã lưu'); this.restore.id = 'labWorkRestore'; this.restore.type = 'button'; actions.append(this.save, this.restore); this.fieldset.append(actions);
+        const details = this.sourceDetails = element('details', undefined, 'lab-save-secondary'); details.id = 'labWorkSourceDetails'; details.append(element('summary', 'Bản sao mã nguồn'));
         this.code = element('textarea'); this.code.id = 'labWorkCode'; this.code.rows = 8; this.code.maxLength = LAB_WORK_LIMITS.codeBytes; this.code.spellcheck = false; this.code.style.fontFamily = 'monospace'; this.code.setAttribute('translate', 'no'); this.code.placeholder = 'Dán mã của bạn hoặc nhập tệp mã nguồn. Ô này giữ bản sao, không chạy mã trong editor ngoài.';
         const label = this.codeLabel = element('label', 'Mã của tôi / nội dung tệp (tối đa 32 KiB)'); label.htmlFor = this.code.id;
         const tools = element('div', undefined, 'lab-actions'); const importLabel = element('label', 'Nhập tệp mã', 'portfolio-import');
@@ -101,12 +115,9 @@ export class LabWorkspacePanel {
         this.capture = element('button', 'Lấy mã Python đang mở'); this.capture.id = 'labWorkCapture'; this.capture.type = 'button'; this.capture.hidden = true;
         this.fileName = element('p', '', 'small'); tools.append(importLabel, download, this.capture);
         details.append(label, this.code, tools, this.fileName, element('p', 'Sửa bản sao mã nguồn không đổi tệp đính kèm. Sau khi sửa trong editor, xuất và thêm lại tệp dự án để giữ phiên bản mới.', 'small')); this.fieldset.append(details);
-        const actions = element('div', undefined, 'lab-actions');
-        this.save = element('button', 'Lưu bài thực hành', 'btn--primary'); this.save.id = 'labWorkSave'; this.save.type = 'button';
-        this.restore = element('button', 'Xem bản đã lưu'); this.restore.id = 'labWorkRestore'; this.restore.type = 'button'; actions.append(this.save, this.restore); this.fieldset.append(actions);
-        const reopen = element('details'); reopen.id = 'labWorkReopen'; reopen.append(element('summary', 'Mở lại bài trên nền tảng này'));
+        const reopen = element('details', undefined, 'lab-save-secondary'); reopen.id = 'labWorkReopen'; reopen.append(element('summary', 'Mở lại bài trên nền tảng này'));
         this.reopenSteps = element('ol'); reopen.append(this.reopenSteps); this.fieldset.append(reopen);
-        this.host.replaceChildren(element('h2', '3. Lưu bài thực hành'), this.scopeLabel, this.signIn, this.fieldset, this.status);
+        this.host.replaceChildren(header, this.scopeLabel, this.status, this.signIn, this.fieldset);
         for (const input of [this.code, this.notes, this.url]) input.addEventListener('input', () => {
             if (!this.ready || !this.isCurrent(this.context)) return;
             this.dirty = true; this.privacy.hidden = !this.url.value.trim(); this.remember();

@@ -1,0 +1,60 @@
+/* Account-owned practice work. Native project files and notes remain distinct. */
+#labWorkspace .lab-save-header { display:flex;align-items:center;justify-content:space-between;gap:16px; }
+#labWorkspace .lab-save-header h2 { margin:3px 0 0;line-height:1.45; }
+#labWorkspace .lab-save-title { display:flex;align-items:center;gap:10px;min-width:0; }
+#labWorkspace .lab-save-index { display:inline-grid;place-items:center;flex:0 0 32px;width:32px;height:32px;border:1px solid var(--color-border);border-radius:9px;background:var(--color-bg);color:var(--color-primary);font-size:.6875rem;font-weight:700; }
+#labWorkspace .lab-save-eyebrow { margin:0;font-size:.6875rem;letter-spacing:.1em;font-weight:700;color:var(--color-text-muted); }
+#labWorkspace .lab-save-badge { display:inline-flex;flex:0 0 auto;align-items:center;padding:5px 9px;border-radius:var(--radius-full);background:var(--color-primary-soft);color:var(--color-primary);font-size:.6875rem;font-weight:600; }
+#labWorkspace .lab-save-scope { margin:10px 0 0;overflow-wrap:anywhere; }
+#labWorkspace .lab-save-status { margin:10px 0 0;padding:9px 11px;border:1px solid var(--color-border);border-radius:var(--radius-sm);background:var(--color-surface-muted);line-height:1.6;overflow-wrap:anywhere; }
+#labWorkspace .lab-save-status:empty { display:none; }
+#labWorkspace .lab-save-sign-in { margin-top:16px;padding:16px;background:var(--color-primary-soft);border-radius:var(--radius-md); }
+#labWorkspace .lab-save-sign-in p { margin:0 0 12px; }
+#labWorkspace .lab-save-form { margin:16px 0 0; }
+#labWorkspace .lab-save-guide { margin:0 0 18px;border:1px solid var(--color-border);border-radius:var(--radius-sm);padding:0 12px;background:var(--color-surface); }
+#labWorkspace .lab-save-guide>summary { padding:11px 0;font-size:.8125rem;color:var(--color-text); }
+#labWorkspace .lab-work-method { font-size:.8125rem;margin:0 0 8px;font-weight:600; }
+#labWorkspace #labWorkSaveSteps { padding-left:20px;margin:0 0 14px; }
+#labWorkspace #labWorkSaveSteps li { margin:7px 0;font-size:.8125rem; }
+#labWorkspace .lab-save-fields { display:grid;grid-template-columns:minmax(0,1fr);gap:14px; }
+#labWorkspace .lab-save-fields>div { min-width:0; }
+#labWorkspace .lab-save-fields label { font-size:.8125rem;font-weight:600;margin:0 0 7px; }
+#labWorkspace .lab-save-fields textarea { min-height:90px; }
+#labWorkspace .lab-save-fields button { margin-top:8px; }
+#labWorkspace .lab-save-project:has(>#labWorkProjectUrl[hidden]) { display:none; }
+#labWorkspace .lab-work-files { margin:18px 0 0;padding:16px;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface); }
+#labWorkspace .lab-save-file-heading h3 { font-size:.875rem;margin:0 0 5px; }
+#labWorkspace .lab-save-file-heading p { margin:0 0 12px; }
+#labWorkspace .lab-save-upload { gap:9px;padding:12px;margin:0 0 10px;border:1px dashed var(--color-border-control);border-radius:var(--radius-sm);background:var(--color-surface-muted);font-weight:600; }
+#labWorkspace .lab-save-upload input { width:100%;padding:0;border:0;background:transparent;font-size:.8125rem;font-weight:400; }
+#labWorkspace .lab-save-upload input::file-selector-button { margin-right:9px;min-height:34px;padding:6px 10px;border:1px solid var(--color-border-control);border-radius:var(--radius-sm);background:var(--color-surface);color:var(--color-text);font:inherit;cursor:pointer; }
+#labWorkspace #labWorkFileLimits,#labWorkspace #labWorkFileUsage { margin:5px 0;line-height:1.65; }
+#labWorkspace #labWorkFileStatus:empty,#labWorkspace #labWorkFileUsage:empty,#labWorkspace #labWorkFileList:empty { display:none; }
+#labWorkspace #labWorkFileStatus { margin:10px 0;padding:8px 10px;background:var(--color-info-soft);border-radius:var(--radius-sm);color:var(--color-info);overflow-wrap:anywhere; }
+#labWorkspace #labWorkFileList { margin:12px 0 0;max-height:320px;overflow:auto;scrollbar-gutter:stable; }
+#labWorkspace .lab-work-file { display:flex;gap:6px;align-items:center;padding:12px 0;border-top:1px solid var(--color-border); }
+#labWorkspace .lab-work-file>span { flex:1 1 100%;font-size:.8125rem;font-weight:600; }
+#labWorkspace .lab-work-file small { font-weight:400; }
+#labWorkspace .lab-work-file>button { min-height:34px;padding:6px 9px;font-size:.75rem; }
+#labWorkspace .lab-work-file>button:last-child { color:var(--color-danger); }
+#labWorkspace .lab-save-actions { margin:18px 0 16px;gap:8px; }
+#labWorkspace .lab-save-actions button { min-height:42px;padding:9px 14px; }
+#labWorkspace .lab-save-actions #labWorkRestore { color:var(--color-primary); }
+#labWorkspace .lab-save-secondary { margin-top:0;border-top:1px solid var(--color-border); }
+#labWorkspace .lab-save-secondary>summary { padding:13px 0;font-size:.8125rem;color:var(--color-text-muted); }
+#labWorkspace .lab-save-secondary label { font-weight:600;font-size:.8125rem; }
+#labWorkspace #labWorkCode { line-height:1.65;min-height:180px; }
+#labWorkspace #labWorkReopen ol { padding-left:20px;font-size:.8125rem; }
+#labWorkspace #labWorkReopen li { margin:7px 0; }
+@media(min-width:1600px) {
+ #labWorkspace .lab-save-fields { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px; }
+ #labWorkspace .lab-save-fields:has(.lab-save-project>#labWorkProjectUrl[hidden]) { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:600px) {
+ #labWorkspace .lab-save-header { gap:10px;align-items:flex-start; }
+ #labWorkspace .lab-save-badge { font-size:.625rem;padding:5px 7px; }
+ #labWorkspace .lab-save-actions>button { flex:1 1 140px; }
+ #labWorkspace .lab-work-files { padding:12px; }
+ #labWorkspace .lab-save-upload { padding:10px; }
+ #labWorkspace .lab-work-file>button { flex:1 1 auto; }
+}
