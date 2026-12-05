@@ -15,7 +15,7 @@ if redis.call('EXISTS', KEYS[2]) == 1 then return -2 end
 local count = redis.call('INCR', KEYS[1])
 if count == 1 then redis.call('PEXPIRE', KEYS[1], 60000) end
 if count > 6 then return -1 end
-redis.call('SET', KEYS[2], ARGV[1], 'PX', 35000)
+redis.call('SET', KEYS[2], ARGV[1], 'PX', 100000)
 return count`;
 const release = `if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0`;
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -49,14 +49,14 @@ export class HardwareService {
     const source = validateHardwareSource(dto.board, dto.source);
     await this.currentActor(actor);
     const config = this.compiler();
-    if (!config) throw new HardwareException('HARDWARE_COMPILER_UNAVAILABLE', 'Bộ biên dịch Arduino chưa được kết nối. Bạn vẫn có thể nạp tệp HEX đúng bo đã có.', HttpStatus.SERVICE_UNAVAILABLE);
+    if (!config) throw new HardwareException('HARDWARE_COMPILER_UNAVAILABLE', 'Máy chủ chưa được cấu hình biên dịch Arduino. Quản trị viên cần kết nối dịch vụ biên dịch một lần để mọi người dán mã và nạp trực tiếp trên web. Mã chưa được nạp vào bo.', HttpStatus.SERVICE_UNAVAILABLE, {setupRequired: true});
     const lockToken = randomUUID(), lockKey = 'hardware:compile:flight:' + actor.id;
     let acquired: number;
     try { acquired = Number(await this.redis.getClient().eval(acquire, 2, 'hardware:compile:minute:' + actor.id, lockKey, lockToken)); }
     catch { throw new HardwareException('HARDWARE_RATE_LIMIT_UNAVAILABLE', 'Chưa kiểm tra được hạn mức biên dịch. Vui lòng thử lại sau.', HttpStatus.SERVICE_UNAVAILABLE); }
     if (acquired === -2) throw new HardwareException('HARDWARE_COMPILER_BUSY', 'Tài khoản đang có một yêu cầu biên dịch. Chờ hoàn tất hoặc hủy rồi thử lại.', HttpStatus.CONFLICT);
     if (!Number.isInteger(acquired) || acquired < 1 || acquired > 6) throw new HardwareException('HARDWARE_COMPILE_RATE_LIMIT', 'Mỗi tài khoản biên dịch tối đa 6 lần trong một phút. Vui lòng chờ rồi thử lại.', HttpStatus.TOO_MANY_REQUESTS);
-    const timeout = AbortSignal.timeout(25000);
+    const timeout = AbortSignal.timeout(90000);
     const signal = externalSignal ? AbortSignal.any([timeout, externalSignal]) : timeout;
     try {
       if (signal.aborted) throw new HardwareException('HARDWARE_REQUEST_CANCELLED', 'Đã hủy yêu cầu biên dịch.', HttpStatus.REQUEST_TIMEOUT);
@@ -70,7 +70,7 @@ export class HardwareService {
       }
       const body = object(response.body) ? response.body : {};
       if (response.status === 401 || response.status === 403) throw new HardwareException('HARDWARE_COMPILER_AUTH_FAILED', 'Kết nối bộ biên dịch cần được quản trị viên kiểm tra.', HttpStatus.SERVICE_UNAVAILABLE);
-      if (response.status === 503 || response.status === 429) throw new HardwareException('HARDWARE_COMPILER_BUSY', 'Bộ biên dịch đang bận hoặc khởi động. Hãy thử lại sau.', HttpStatus.SERVICE_UNAVAILABLE);
+      if ([429, 502, 503, 504].includes(response.status)) throw new HardwareException('HARDWARE_COMPILER_BUSY', 'Bộ biên dịch đang bận hoặc chưa sẵn sàng. Mã của bạn vẫn được giữ; hãy thử lại sau.', HttpStatus.SERVICE_UNAVAILABLE);
       const diagnostics = compilerDiagnostics(body.diagnostics);
       if (response.status === 422 || response.status === 400) throw new HardwareException('HARDWARE_COMPILE_FAILED', 'Mã chưa biên dịch được. Xem các dòng báo lỗi để sửa rồi thử lại.', HttpStatus.UNPROCESSABLE_ENTITY, {diagnostics});
       const sourceHash = createHash('sha256').update(source, 'utf8').digest('hex');

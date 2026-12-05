@@ -114,8 +114,8 @@ export function createHardwareController({ account = accountService, navigatorOb
             }
             const sample = await preparedSample(sourceHash, signal);
             if (sample) { onProgress?.({ phase: 'prepared', loaded: 1, total: 1 }); return sample; }
-            onProgress?.({ phase: 'compiling', loaded: 0, total: 1 });
-            const result = await account.request('/v1/hardware/compile', { method: 'POST', body: { board, source }, signal, timeoutMs: 35000 });
+            onProgress?.({ phase: 'compiling', message: 'Đang kết nối bộ biên dịch và chuẩn bị chương trình. Nếu máy chủ đang ngủ, lần đầu có thể cần khoảng một phút. Mã của bạn vẫn được giữ.' });
+            const result = await account.request('/v1/hardware/compile', { method: 'POST', body: { board, source }, signal, timeoutMs: 105000 });
             aborted(signal);
             if (result?.board !== board || result.sourceHash !== sourceHash || typeof result.hex !== 'string' || result.hex.length > 262144)
                 throw failure('HARDWARE_FIRMWARE_INVALID', 'Máy chủ trả về chương trình không khớp mã hoặc loại bo.');

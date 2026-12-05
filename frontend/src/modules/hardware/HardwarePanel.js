@@ -211,7 +211,7 @@ export class HardwarePanel {
         else if (!transport) this.support.textContent = 'Trình duyệt này chưa hỗ trợ kết nối USB cho bo đã chọn. Dùng Chrome/Edge trên máy tính hoặc tải tệp HEX để nạp bằng công cụ phù hợp.';
         else this.support.textContent = 'Dùng cáp USB truyền dữ liệu. Trình duyệt chỉ kết nối khi bạn bấm nút và chọn thiết bị.';
         this.compilerNotice.hidden = this.board.value !== 'arduino-uno-r3' || this.unoCompilerAvailable !== false;
-        this.compilerMessage.textContent = 'Mã mẫu có thể nạp ngay. Để biên dịch mã Arduino đã sửa, cần kết nối máy chủ biên dịch; hoặc mở tệp HEX đã có. Chương trình đã nạp trên bo vẫn đọc được qua Serial mà không cần chuẩn bị hay nạp lại. ';
+        this.compilerMessage.textContent = 'Máy chủ chưa bật biên dịch mã Arduino tự nhập. Quản trị viên cần kết nối dịch vụ một lần; sau đó mọi người dán mã, chuẩn bị và nạp ngay trên web, không cần tải HEX. Mã mẫu nguyên bản có thể nạp ngay. Serial vẫn đọc được chương trình đã có trên bo. ';
         if (this.firmware) this.firmwareLabel.textContent = this.firmwareOrigin || `Chương trình cho ${board.name} đã sẵn sàng để tải hoặc nạp.`;
         else if (!this.compiledSource && !this.source.value) this.firmwareLabel.textContent = 'Chưa có chương trình đã chuẩn bị.';
     }
@@ -221,6 +221,9 @@ export class HardwarePanel {
     }
     showError(error) {
         if (error?.name === 'AbortError' || error?.code === 'REQUEST_ABORTED') { this.setStatus('Đã hủy thao tác.', 'cancelled'); return; }
+        if (error?.code === 'HARDWARE_COMPILER_UNAVAILABLE' && error?.details?.setupRequired === true) {
+            this.unoCompilerAvailable = false; this.statusLoaded = true;
+        }
         const message = error?.name === 'NotFoundError' ? 'Bạn chưa chọn thiết bị USB. Bấm Kết nối USB để chọn lại.'
             : error?.name === 'NotAllowedError' || error?.name === 'SecurityError' ? 'Trình duyệt chưa cho phép truy cập thiết bị. Kiểm tra quyền USB và dùng website HTTPS.'
                 : error?.message || 'Thao tác chưa hoàn tất. Kiểm tra bộ kit và thử lại.';
@@ -266,7 +269,10 @@ export class HardwarePanel {
             const value = await this.controller.status();
             if (epoch !== this.epoch || !this.canUse()) return;
             this.unoCompilerAvailable = value?.unoCompilerAvailable === true; this.statusLoaded = true;
-        } catch { if (epoch === this.epoch) this.unoCompilerAvailable = false; }
+        } catch { if (epoch === this.epoch) {
+            this.unoCompilerAvailable = null; this.statusLoaded = false;
+            if (force && this.canUse()) this.setStatus('Chưa đọc được trạng thái bộ biên dịch. Kiểm tra kết nối rồi thử lại; mã đang nhập vẫn được giữ.', 'error');
+        } }
         finally { if (epoch === this.epoch) { this.statusLoading = false; this.updateControls(); } }
     }
     async loadSource(saved) {
@@ -321,7 +327,11 @@ export class HardwarePanel {
         await this.perform('compile', board === 'arduino-uno-r3' ? 'Đang chuẩn bị chương trình cho Arduino Uno…' : 'Đang tạo chương trình cho micro:bit…', async ({ epoch, signal, onProgress }) => {
             const firmware = await this.controller.compile({ board, source }, { signal, onProgress });
             if (!this.current(epoch, signal) || source !== this.source.value || board !== this.board.value) throw aborted();
-            this.acceptFirmware(firmware, source); this.setStatus('Đã chuẩn bị chương trình. Kết nối USB rồi bấm Nạp vào bo.', 'ready');
+            this.acceptFirmware(firmware, source);
+            if (board === 'arduino-uno-r3' && firmware.origin === 'source') {
+                this.unoCompilerAvailable = true; this.statusLoaded = true;
+            }
+            this.setStatus('Đã chuẩn bị chương trình. Kết nối USB rồi bấm Nạp vào bo.', 'ready');
         });
     }
     async connectDevice() {

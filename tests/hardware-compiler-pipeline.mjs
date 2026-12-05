@@ -1,0 +1,74 @@
+// Actual AVR compilation through the frontend controller and backend gateway.
+// Owns a short-lived isolated compiler container; never opens a physical port.
+import assert from 'node:assert/strict';
+import {randomBytes, randomUUID, createHash} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {createHardwareController} from '../frontend/src/modules/hardware/HardwareController.js';
+import {parseUnoHex} from '../frontend/src/modules/hardware/UnoUploader.js';
+
+const require = createRequire(new URL('../backend/package.json', import.meta.url));
+require('reflect-metadata');
+const {ConfigService} = require('@nestjs/config');
+const {HardwareService} = require('./dist/modules/hardware/hardware.service.js');
+const {HardwareCompilerTransport} = require('./dist/modules/hardware/hardware-transport.js');
+const run = promisify(execFile);
+const name = 'strobot-compiler-pipeline-' + randomUUID().slice(0, 8);
+const workerSecret = randomBytes(32).toString('hex');
+const env = {...process.env, HARDWARE_COMPILER_SECRET: workerSecret};
+for (const key of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH']) delete env[key];
+const docker = (...args) => run('docker', ['--host=unix:///var/run/docker.sock', ...args], {env, timeout: 15000, maxBuffer: 1024 * 1024});
+const transport = new HardwareCompilerTransport();
+const source = await readFile(new URL('./fixtures/uno-distance.ino', import.meta.url), 'utf8');
+const actor = {id: 'pipeline-learner', sessionId: 'pipeline-session'};
+const requests = [], assetRequests = [];
+let actorChecks = 0, deviceRequests = 0;
+const end = setTimeout(() => { console.error('Compiler pipeline timed out'); void docker('rm', '-f', name).finally(() => process.exit(1)); }, 100000);
+try {
+  await docker('run', '--detach', '--rm', '--name', name, '--memory', '384m', '--cpus', '1.5', '--pids-limit', '128',
+    '-p', '127.0.0.1::8080', '-e', 'HARDWARE_COMPILER_SECRET', 'strobot-hardware-compiler:test');
+  const {stdout} = await docker('port', name, '8080/tcp');
+  const address = stdout.trim(); assert.match(address, /^127\.0\.0\.1:\d+$/);
+  const baseUrl = 'http://' + address;
+  for (let attempt = 0; ; attempt++) {
+    try { const response = await fetch(baseUrl + '/health', {signal: AbortSignal.timeout(1000)}); const body = await response.json(); if (response.ok && body.status === 'ok') break; }
+    catch { /* Allow the owned worker process to bind. */ }
+    assert.ok(attempt < 40, 'owned compiler must become ready'); await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  const config = new ConfigService({NODE_ENV: 'test', HARDWARE_COMPILER_ALLOW_LOCAL_HTTP: true,
+    HARDWARE_COMPILER_URL: baseUrl, HARDWARE_COMPILER_SECRET: workerSecret});
+  const service = new HardwareService(config,
+    {$transaction: async callback => callback({})},
+    {actor: async (_tx, actual, permission) => { assert.equal(actual, actor); assert.equal(permission, 'learning:read'); actorChecks++; return actor; }},
+    {getClient: () => ({eval: async () => 1})}, transport);
+  const account = {request: async (path, options) => {
+    requests.push({path, options});
+    assert.equal(path, '/v1/hardware/compile');
+    return service.compile(actor, options.body, options.signal);
+  }};
+  const controller = createHardwareController({account, secureContext: true,
+    navigatorObject: {serial: {requestPort: () => { deviceRequests++; throw Error('No physical USB allowed in pipeline fixture'); }}},
+    fetchImpl: async url => { assetRequests.push(String(url)); assert.ok(String(url).endsWith('/manifest.json'));
+      return new Response(JSON.stringify({version: 1, board: 'arduino-uno-r3', entries: {}})); }});
+  const firmware = await controller.compile({board: 'arduino-uno-r3', source});
+  assert.equal(firmware.origin, 'source');
+  assert.equal(firmware.sourceHash, createHash('sha256').update(source).digest('hex'));
+  assert.ok(parseUnoHex(firmware.hex).byteLength > 1000);
+  const changed = await controller.compile({board: 'arduino-uno-r3', source: source.replace('delay(300)', 'delay(750)')});
+  assert.notEqual(changed.sourceHash, firmware.sourceHash);
+  assert.notEqual(changed.hex, firmware.hex, 'edited code must produce newly compiled firmware');
+  await assert.rejects(controller.compile({board: 'arduino-uno-r3', source: source.replace('Serial.begin(9600);', 'Serial.NOT_A_FUNCTION(9600);')}),
+    error => error.code === 'HARDWARE_COMPILE_FAILED');
+  config.set('HARDWARE_COMPILER_SECRET', 'invalid-fixture-secret-not-a-real-credential');
+  await assert.rejects(controller.compile({board: 'arduino-uno-r3', source}), error => error.code === 'HARDWARE_COMPILER_AUTH_FAILED');
+  assert.equal(deviceRequests, 0);
+  assert.equal(requests.length, 4); assert.ok(actorChecks >= 6);
+  assert.equal(assetRequests.length, 1, 'only metadata manifest is fetched; no HEX download/import workaround');
+  console.log('PASS real Arduino pipeline: pasted HC-SR04/9600 code and edited source compile through the account gateway into validated Uno firmware; syntax/auth errors stay explicit; no HEX import/download or USB selection');
+} finally {
+  clearTimeout(end);
+  await docker('rm', '-f', name).catch(() => {});
+  await transport.onModuleDestroy();
+}

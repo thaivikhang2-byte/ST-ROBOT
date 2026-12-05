@@ -20,11 +20,11 @@ import {HardwarePanel} from '/HardwarePanel.js';
 window.calls=[];window.owner=null;window.course='arduino';window.mode={status:true,serial:true,usb:true,secure:true};
 const controller={
  capabilities(){return{secureContext:mode.secure,serial:mode.serial,usb:mode.usb}},
- async status(){calls.push({kind:'status'});return{unoCompilerAvailable:mode.status}},
+ async status(){calls.push({kind:'status'});if(mode.statusNetworkError)throw Error('network');return{unoCompilerAvailable:mode.status}},
  async compile({board,source},{signal,onProgress}){
    calls.push({kind:'compile',board,source});onProgress({progress:.5});
    if(mode.compileError)throw{message:'Biên dịch chưa thành công',diagnostics:[{line:7,column:3,message:'expected semicolon <script>window.bad=1<\/script>'}]};
-   const firmware={board,hex:':00000001FF\n',sourceHash:'fixture-only'};
+   const firmware={board,hex:':00000001FF\n',sourceHash:'fixture-only',origin:mode.remoteCompile?'source':'sample'};
    if(mode.holdCompile)return await new Promise(resolve=>window.releaseCompile=()=>resolve(firmware));
    return firmware;
  },
@@ -109,14 +109,25 @@ with sync_playwright() as pw:
         page.locator('#hardwareUseSample').click();assert 'void setup()' in page.locator('#hardwareSource').input_value()
         page.evaluate('mode.status=false;panel.loadStatus(true)')
         expect(page.locator('.hardware-compiler-notice')).to_be_visible()
-        expect(page.locator('.hardware-compiler-notice')).to_contain_text('Mã mẫu có thể nạp ngay')
+        expect(page.locator('.hardware-compiler-notice')).to_contain_text('Mã mẫu nguyên bản có thể nạp ngay')
+        expect(page.locator('.hardware-compiler-notice')).to_contain_text('không cần tải HEX')
+        previous_source=page.locator('#hardwareSource').input_value()
+        page.evaluate('mode.statusNetworkError=true;panel.loadStatus(true)')
+        expect(page.locator('#hardwareStatus')).to_contain_text('Chưa đọc được trạng thái')
+        assert page.evaluate('panel.unoCompilerAvailable===null && panel.statusLoaded===false')
+        assert page.locator('#hardwareSource').input_value()==previous_source
+        page.evaluate('mode.statusNetworkError=false;panel.loadStatus(true)')
+        expect(page.locator('.hardware-compiler-notice')).to_be_visible()
         previous=page.evaluate('calls.filter(c=>c.kind==="connect"||c.kind==="compile"||c.kind==="flash").length')
         page.locator('#hardwareReadExisting').click()
         expect(page.locator('#hardwareMonitor')).to_have_attribute('open','')
         assert page.evaluate('calls.filter(c=>c.kind==="connect"||c.kind==="compile"||c.kind==="flash").length')==previous
         page.locator('#hardwareMonitor>summary').click()
         expect(page.locator('#hardwarePrepare')).to_be_enabled()
+        page.evaluate('mode.remoteCompile=true')
         page.locator('#hardwarePrepare').click();expect(page.locator('#hardwareDownloadHex')).to_be_enabled()
+        expect(page.locator('.hardware-compiler-notice')).to_be_hidden()
+        page.evaluate('mode.remoteCompile=false')
         expect(page.locator('#hardwareFlash')).to_be_disabled()
         assert page.evaluate('calls.filter(c=>c.kind==="connect").length')==0
         page.locator('#hardwareConnect').click();expect(page.locator('#hardwareFlash')).to_be_enabled()

@@ -45,6 +45,8 @@ describe('Account-bound physical kit compiler gateway', () => {
       expect((await f.service.status(actor)).compiler.configured).toBe(false);
       await expect(f.service.compile(actor, data)).rejects.toMatchObject({code: 'HARDWARE_COMPILER_UNAVAILABLE'});
       expect(f.transport.compile).not.toHaveBeenCalled();
+      try { await f.service.compile(actor, data); }
+      catch (error) { expect((error as {getResponse(): unknown}).getResponse()).toMatchObject({error: {details: {setupRequired: true}}}); }
     }
   });
 
@@ -54,6 +56,7 @@ describe('Account-bound physical kit compiler gateway', () => {
     expect(f.access.actor).toHaveBeenCalledTimes(2);
     expect(f.transport.compile.mock.calls[0].slice(0, 2)).toEqual([{baseUrl: 'https://compiler.example.test', secret, local: false}, source]);
     expect(f.redisEval).toHaveBeenLastCalledWith(expect.stringContaining("GET"), 1, 'hardware:compile:flight:current-student', expect.any(String));
+    expect(f.redisEval.mock.calls[0][0]).toContain("'PX', 100000");
   });
 
   it('rejects inactive/revoked identities before dispatch and again before returning a completed firmware', async () => {

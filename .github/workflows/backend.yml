@@ -104,6 +104,7 @@ jobs:
           timeout 100s docker run --rm -i --name strobot-compiler-check \
             --network none --memory 384m --cpus 1 --pids-limit 64 \
             strobot-hardware-compiler:test node --input-type=module < hardware-compiler/test/real-compile.mjs
+          node tests/hardware-compiler-pipeline.mjs
       - name: Install browser journey dependencies
         run: |
           python3 -m pip install playwright

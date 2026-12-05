@@ -33,6 +33,7 @@ const custom=await controller.compile({board:'arduino-uno-r3',source:edited});
 assert.equal(custom.origin,'source');
 assert.deepEqual(requests[0].options.body,{board:'arduino-uno-r3',source:edited});
 assert.equal(requests[0].path,'/v1/hardware/compile');
+assert.equal(requests[0].options.timeoutMs,105000,'preparation must allow a bounded Free-worker cold start');
 reply={...reply,sourceHash:hash('other source')};
 await assert.rejects(controller.compile({board:'arduino-uno-r3',source:edited}),error=>error.code==='HARDWARE_FIRMWARE_INVALID');
 reply={...reply,sourceHash:hash(edited),board:'microbit-v2'};

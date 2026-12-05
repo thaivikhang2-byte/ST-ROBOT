@@ -38,11 +38,13 @@ Uno báo hoàn tất sau khi đọc lại và đối chiếu toàn bộ trang fl
 
 ## Bật biên dịch mã Arduino đã chỉnh sửa
 
+Đây là bước quản trị triển khai một lần, dùng chung cho mọi tài khoản. Luồng mặc định của người học là **dán mã → Chuẩn bị chương trình → Kết nối USB → Nạp vào bo**; tệp HEX được truyền giữa web và máy chủ, không cần người học tải về hay mở tệp riêng. Tải/mở HEX vẫn là lựa chọn bổ sung.
+
 Backend chính không chạy trình biên dịch. Cần triển khai thư mục [`hardware-compiler`](../hardware-compiler/README.md) thành một Docker Web Service riêng. Bộ biên dịch dùng cấu hình Arduino Uno ATmega328P, 16 MHz, xử lý prototype và các thư viện chuẩn EEPROM, Wire, SPI, SoftwareSerial. Thư viện ngoài cần được bổ sung có kiểm soát; giao diện sẽ báo rõ khi thư viện chưa hỗ trợ. Mã định danh nội bộ `arduino-uno-r3` được giữ để tương thích với các bản mã và dữ liệu đã lưu; nó không yêu cầu bo phải có chữ R3.
 
 Trên Render:
 
-Có thể dùng [Deploy to Render](https://render.com/deploy?repo=https://github.com/thaivikhang2-byte/ST-ROBOT) để tạo riêng worker từ Blueprint `render.yaml`. Blueprint chọn gói Free và tạo khóa riêng; không thay cấu hình backend/database hiện có. Sau khi worker chạy, lấy URL và giá trị `HARDWARE_COMPILER_SECRET` trong Environment của worker rồi đặt cùng hai biến trên backend như bước 5 dưới đây. Không gửi khóa này qua chat. Worker Free có thể ngủ, nên lượt biên dịch đầu sau thời gian không dùng có thể phải chờ khởi động hoặc thử lại; đọc Serial không dùng worker.
+Có thể dùng [Deploy to Render](https://render.com/deploy?repo=https://github.com/thaivikhang2-byte/ST-ROBOT) để tạo riêng worker từ Blueprint `render.yaml`. Blueprint chọn gói Free và tạo khóa riêng; không thay cấu hình backend/database hiện có. Sau khi worker chạy, lấy URL và giá trị `HARDWARE_COMPILER_SECRET` trong Environment của worker rồi đặt cùng hai biến trên backend như bước 5 dưới đây. Không gửi khóa này qua chat. Cập nhật repository không tự tạo dịch vụ trong tài khoản Render hoặc tự thêm các biến đó.
 
 1. Tạo **New → Web Service**, chọn cùng repository/nhánh đang triển khai ST-Robot. Chọn **Docker**.
 2. Đặt **Root Directory** là `hardware-compiler`, **Dockerfile Path** là `./Dockerfile`, Docker build context là thư mục gốc của dịch vụ. Không dùng build/start command của backend NestJS.
@@ -60,7 +62,11 @@ Có thể dùng [Deploy to Render](https://render.com/deploy?repo=https://github
 
 GET `/api/v1/hardware/status` chỉ đọc cấu hình sau xác thực, không đánh thức worker. POST `/api/v1/hardware/compile` kiểm tra tài khoản, giới hạn tần suất, rồi gọi worker bằng khóa riêng. Worker chỉ biên dịch một yêu cầu mỗi lượt, giới hạn thời gian/tài nguyên và xóa thư mục tạm. Khóa AI, dữ liệu học sinh và thông tin đăng nhập không được chuyển vào tiến trình biên dịch.
 
+Khi người học bấm **Chuẩn bị chương trình**, backend chờ worker Free khởi động tối đa 65 giây bằng GET `/health`, rồi mới gửi mã để biên dịch. Probe không chứa mã hoặc khóa kết nối. Chỉ gửi một POST biên dịch, không tự gửi lại khi phản hồi không rõ ràng. Tổng thời hạn backend là 90 giây; frontend chờ tối đa 105 giây, có thể hủy. Không ping giữ máy chủ thức khi không dùng. Một dịch vụ chưa được tạo hoặc thiếu cấu hình vẫn cần quản trị viên thiết lập; việc tăng thời gian chờ không thay thế bước đó.
+
 Chưa cấu hình worker thì micro:bit, 16 mã Arduino mẫu nguyên bản và chức năng mở HEX Uno vẫn dùng được. Biên dịch mã Arduino đã sửa sẽ báo chưa có dịch vụ, không nạp nhầm firmware mẫu. Triển khai worker thực tế trên Render là bước quản trị riêng, chưa được thực hiện chỉ bằng việc cập nhật repository.
+
+`node tests/hardware-compiler-pipeline.mjs` kiểm tra code HC-SR04/9600 từ controller của web, qua gateway backend đến worker AVR thật, cùng bản sửa thời gian, lỗi cú pháp và khóa kết nối sai. Chạy sau build backend và build image `strobot-hardware-compiler:test`; fixture tự đóng container, không dùng USB thật hoặc API AI.
 
 ## Kiểm tra trước buổi thi
 
