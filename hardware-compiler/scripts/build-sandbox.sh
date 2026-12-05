@@ -9,8 +9,8 @@ cp /etc/ld.so.cache /sandbox/etc/ld.so.cache
 printf 'nobody:x:65534:65534:nobody:/tmp:/bin/false\n' > /sandbox/etc/passwd
 printf 'nogroup:x:65534:\n' > /sandbox/etc/group
 printf 'passwd: files\ngroup: files\n' > /sandbox/etc/nsswitch.conf
-mknod /sandbox/dev/null c 1 3
-chmod 666 /sandbox/dev/null
+# Build hosts such as Render do not permit creating device nodes. The worker
+# entrypoint provisions and checks the real /dev/null at runtime, before serving.
 # Strip setuid/setgid bits from every copied tool.
 find /sandbox -type f -perm /6000 -exec chmod a-s {} +
 for tool in gcc g++ ar gcc-ar objcopy size; do

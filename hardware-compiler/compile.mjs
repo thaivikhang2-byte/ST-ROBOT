@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, readdir, rm, writeFile, chown, stat } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile, chown, stat, lstat } from 'node:fs/promises';
 import path from 'node:path';
 
 export const SOURCE_LIMIT = 32768;
@@ -109,7 +109,14 @@ export class UnoCompiler {
     Object.assign(this, { sandboxRoot, timeoutMs, runner }); this.active = false;
   }
   async ready() {
-    try { await stat(path.join(this.sandboxRoot, 'usr/bin/arduino-builder')); return true; } catch { return false; }
+    try {
+      const [builder, device] = await Promise.all([
+        stat(path.join(this.sandboxRoot, 'usr/bin/arduino-builder')),
+        lstat(path.join(this.sandboxRoot, 'dev/null')),
+      ]);
+      // Linux device major=1, minor=3. Reject missing, linked or fake null files.
+      return builder.isFile() && device.isCharacterDevice() && device.rdev === 0x103;
+    } catch { return false; }
   }
   async cleanup() {
     const directory = path.join(this.sandboxRoot, 'tmp'); await mkdir(directory, { recursive: true, mode: 0o755 });

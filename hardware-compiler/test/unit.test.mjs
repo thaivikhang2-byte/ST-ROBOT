@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import http from 'node:http';
 import { createHash } from 'node:crypto';
-import { validateSource, diagnosticsFrom, inspectHex, CompileError } from '../compile.mjs';
+import {mkdtemp, mkdir, writeFile, symlink, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import { validateSource, diagnosticsFrom, inspectHex, CompileError, UnoCompiler } from '../compile.mjs';
 import { createCompilerServer } from '../server.mjs';
 
 const sketch = 'void setup(){pinMode(13,OUTPUT);}\nvoid loop(){digitalWrite(13,HIGH);delay(500);}\n';
@@ -14,6 +17,23 @@ const hexLine = (address, type, data = []) => {
   return ':' + Buffer.from(bytes).toString('hex').toUpperCase();
 };
 const validHex = hexLine(0, 0, [0x0c, 0x94, 0x5c, 0]) + '\n' + hexLine(0, 1) + '\n';
+
+test('readiness rejects a missing, regular-file or linked /dev/null even when the builder exists', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'strobot-compiler-readiness-'));
+  try {
+    const compiler = new UnoCompiler({sandboxRoot: root});
+    assert.equal(await compiler.ready(), false);
+    await mkdir(path.join(root, 'usr/bin'), {recursive: true});
+    await mkdir(path.join(root, 'dev'));
+    await writeFile(path.join(root, 'usr/bin/arduino-builder'), 'fixture');
+    assert.equal(await compiler.ready(), false);
+    await writeFile(path.join(root, 'dev/null'), '');
+    assert.equal(await compiler.ready(), false);
+    await rm(path.join(root, 'dev/null'));
+    await symlink('/dev/null', path.join(root, 'dev/null'));
+    assert.equal(await compiler.ready(), false);
+  } finally { await rm(root, {recursive: true, force: true}); }
+});
 
 test('validates exact source hashing, Uno-only target, byte bounds and supported literal includes', () => {
   assert.equal(validateSource(sketch, 'arduino-uno-r3'), createHash('sha256').update(sketch).digest('hex'));

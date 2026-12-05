@@ -22,10 +22,16 @@ docker build -t strobot-hardware-compiler:1 hardware-compiler
 Deploy a separate Docker web service with root directory `hardware-compiler`
 and its `Dockerfile`. Configure a private, random `HARDWARE_COMPILER_SECRET` of
 at least 32 characters and the host's `PORT` (default `8080`). The compiler image
-contains no secret values. Linux must allow the worker to `chroot`, change to
-UID/GID 65534 and own its temporary job directory. These are ordinary Linux
+contains no secret values. Image builds do not create device nodes, so restricted
+builders do not need `CAP_MKNOD`. At startup the entrypoint provisions the real
+null character device, verifies its discard/EOF behavior and runs the tools in
+the unprivileged chroot before starting HTTP. Linux runtime must allow device
+creation (`CAP_MKNOD`), `chroot`, changing to UID/GID 65534 and owning temporary
+job directories. These are ordinary Linux
 container capabilities; no Docker daemon/socket or privileged container is
-needed. A host that forbids these operations cannot use this worker as-is.
+needed. A runtime that forbids these operations exits with
+`HARDWARE_SANDBOX_UNAVAILABLE`; it never uses a fake null file or runs compilation
+outside the sandbox. Runtime support still needs verification on the host.
 
 On the existing backend set:
 
@@ -37,6 +43,10 @@ authenticated backend gateway, not the worker URL or secret. There are no CORS
 credentials or anonymous compilation routes. Course programs also have genuine
 prebuilt firmware under `frontend/src/vendor/hardware/uno`; edited code requires
 this service. See `scripts/build-uno-firmware.mjs` for release-time generation.
+
+The default image entrypoint must be retained. `/health` also rejects a missing,
+regular-file or symlinked sandbox `/dev/null` instead of advertising a broken
+compiler as ready.
 
 ## Contract
 
@@ -111,3 +121,8 @@ and check timeout, concurrency rejection and deletion of every job directory.
 Use a disposable, networkless container and remove it even on test failure.
 These checks validate firmware generation, not physical USB transfer or kit
 wiring. The browser uploader still must verify the real connected target.
+
+After building `strobot-hardware-compiler:test`, run
+`node tests/hardware-compiler-portability.mjs` from the repository root. This
+reproduces denied build-time `mknod`, checks the runtime device, and proves that
+missing runtime `MKNOD` or `SYS_CHROOT` prevents the application from starting.

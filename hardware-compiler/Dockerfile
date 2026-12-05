@@ -12,10 +12,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY scripts/build-sandbox.sh /opt/build-sandbox.sh
 RUN /bin/sh /opt/build-sandbox.sh
+COPY scripts/start-compiler.sh /opt/start-compiler.sh
 WORKDIR /app
 COPY package.json compile.mjs server.mjs ./
 ENV NODE_ENV=production PORT=8080
 EXPOSE 8080
-# Parent needs chroot/setuid only; compilation itself runs as nobody with no
+# Parent provisions /dev/null, then needs chroot/setuid; compilation runs as nobody with no
 # parent environment, /proc, application files, credentials or shared job cache.
+ENTRYPOINT ["/bin/sh", "/opt/start-compiler.sh"]
 CMD ["node", "server.mjs"]

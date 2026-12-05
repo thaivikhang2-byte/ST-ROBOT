@@ -100,6 +100,7 @@ jobs:
         shell: bash
         run: |
           docker build -t strobot-hardware-compiler:test hardware-compiler
+          node tests/hardware-compiler-portability.mjs
           trap 'docker rm -f strobot-compiler-check >/dev/null 2>&1 || true' EXIT
           timeout 100s docker run --rm -i --name strobot-compiler-check \
             --network none --memory 384m --cpus 1 --pids-limit 64 \
