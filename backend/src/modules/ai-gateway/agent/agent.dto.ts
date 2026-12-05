@@ -3,6 +3,8 @@ import { AiAgentMode } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
+  ArrayMaxSize,
+  IsArray,
   IsEnum,
   IsIn,
   IsInt,
@@ -13,11 +15,16 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
+import { AiInlineImageDto } from '../ai.dto';
 
 export class AgentChatDto {
   @ApiProperty({ enum: AiAgentMode }) @IsEnum(AiAgentMode) mode!: AiAgentMode;
   @ApiProperty({ maxLength: 4000 }) @IsString() @Length(1, 4000) message!: string;
+  @ApiPropertyOptional({ type: [AiInlineImageDto], maxItems: 2, description: 'Current-turn images only; image bytes are not stored in conversation history' })
+  @IsOptional() @IsArray() @ArrayMaxSize(2) @ValidateNested({ each: true }) @Type(() => AiInlineImageDto)
+  images?: AiInlineImageDto[];
   @ApiPropertyOptional({ format: 'uuid' }) @IsOptional() @IsUUID() conversationId?: string;
   @ApiPropertyOptional({ format: 'uuid' }) @IsOptional() @IsUUID() modelId?: string;
   @ApiPropertyOptional({ format: 'uuid' }) @IsOptional() @IsUUID() courseId?: string;

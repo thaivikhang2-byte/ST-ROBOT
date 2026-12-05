@@ -46,7 +46,12 @@ export class HardwarePanel {
         this.compilerNotice = element('div', undefined, 'hardware-compiler-notice'); this.compilerNotice.hidden = true;
         this.compilerMessage = element('span');
         const refresh = this.button('Kiểm tra lại', 'hardwareRefreshStatus', () => void this.loadStatus(true));
-        this.compilerNotice.append(this.compilerMessage, refresh);
+        this.readExisting = this.button('Đọc chương trình đang có', 'hardwareReadExisting', () => {
+            this.monitor.open = true;
+            this.monitor.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+            this.monitorStart.focus({ preventScroll: true });
+        });
+        this.compilerNotice.append(this.compilerMessage, refresh, this.readExisting);
         const sourceLabel = element('label', 'Nội dung mã', 'hardware-source-label'); sourceLabel.htmlFor = 'hardwareSource';
         this.source = element('textarea'); this.source.id = 'hardwareSource'; this.source.rows = 8; this.source.maxLength = SOURCE_LIMIT; this.source.spellcheck = false;
         this.source.setAttribute('translate', 'no'); this.source.setAttribute('aria-describedby', 'hardwareSourceSize');
@@ -84,13 +89,14 @@ export class HardwarePanel {
         this.monitor = element('details', undefined, 'hardware-monitor'); this.monitor.id = 'hardwareMonitor'; this.monitor.append(element('summary', 'Serial Monitor · Arduino'));
         const monitorActions = element('div', undefined, 'hardware-actions'); const baudLabel = element('label', 'Tốc độ'); baudLabel.htmlFor = 'hardwareBaud';
         this.baud = element('select'); this.baud.id = 'hardwareBaud';
-        for (const value of [9600, 115200]) { const option = element('option', `${value} baud`); option.value = String(value); this.baud.append(option); }
+        for (const value of [9600, 19200, 38400, 57600, 115200]) { const option = element('option', `${value} baud`); option.value = String(value); this.baud.append(option); }
         baudLabel.append(this.baud); this.monitorStart = this.button('Đọc Serial', 'hardwareMonitorStart', () => void this.startMonitor());
         this.monitorStop = this.button('Dừng đọc', 'hardwareMonitorStop', () => this.stopMonitor());
         const clear = this.button('Xóa màn hình', 'hardwareMonitorClear', () => { this.serialOutput.textContent = ''; });
         monitorActions.append(baudLabel, this.monitorStart, this.monitorStop, clear);
         this.serialOutput = element('pre'); this.serialOutput.id = 'hardwareSerialOutput'; this.serialOutput.setAttribute('aria-label', 'Dữ liệu Serial từ bo Arduino');
-        this.monitor.append(monitorActions, this.serialOutput);
+        this.monitor.append(element('p', 'Chương trình đã nạp vẫn nằm trên bo sau khi rút USB. Khi cắm lại hoặc mở lại trang, chọn Kết nối và đọc Serial để xem dữ liệu; không cần nạp lại.', 'hardware-note'),
+            element('p', 'Chọn tốc độ trùng với Serial.begin(...) trong chương trình. Đóng Serial Monitor ở Arduino IDE hoặc tab khác. Khi mở Serial, bo có thể chạy lại chương trình từ đầu.', 'hardware-note'), monitorActions, this.serialOutput);
         const guide = element('details'); guide.append(element('summary', 'Cách kết nối bộ kit'));
         const steps = element('ol');
         for (const text of ['Chọn đúng loại bo và kiểm tra sơ đồ nối dây của bài. Dùng cáp USB có truyền dữ liệu.', 'Ưu tiên Chrome hoặc Edge trên máy tính, mở website bằng HTTPS. Khi bấm Kết nối USB, chọn đúng thiết bị trong hộp thoại của trình duyệt.', 'Chọn Arduino Uno cho Uno R1/R2/R3 hoặc bo tương thích dùng ATmega328P và bootloader Uno Optiboot; trên bo có thể chỉ in chữ UNO. Uno R4, Mega, Nano và ESP cần bộ nạp riêng.', 'Chuẩn bị chương trình trước khi nạp. Arduino Uno dùng mã Arduino C++; micro:bit dùng MicroPython và cần chọn đúng V1 hoặc V2.', 'Trong khi nạp, giữ cáp USB và trang này. Nếu lượt nạp bị ngắt, hãy nạp lại toàn bộ chương trình.', 'Sau khi bo xác nhận nhận chương trình, kiểm tra hành vi trên bộ kit. Tệp HEX có thể tải về để nạp bằng công cụ phù hợp khi trình duyệt không hỗ trợ kết nối.']) steps.append(element('li', text));
@@ -121,6 +127,7 @@ export class HardwarePanel {
         const ownerChanged = this.context?.ownerId !== context?.ownerId;
         if (ownerChanged) this.drafts.clear();
         const previousTask = this.task, previousMonitor = this.monitorTask, previousConnection = this.connection;
+        this.clearConnectionWatcher();
         this.abortController?.abort(); this.monitorAbort?.abort(); this.epoch++;
         if (ownerChanged) this.controller?.clearPrivateData?.();
         const epoch = this.epoch; this.connection = null; this.task = null; this.monitorTask = null; this.monitoring = false;
@@ -192,7 +199,9 @@ export class HardwarePanel {
         this.hexLabel.hidden = typeof this.controller?.loadHex !== 'function';
         this.cancel.hidden = !this.busy; this.cancel.disabled = !this.abortController || this.abortController.signal.aborted;
         this.monitor.hidden = this.board.value !== 'arduino-uno-r3' || typeof this.controller?.monitor !== 'function';
-        this.monitorStart.disabled = !usable || busy || !this.connection;
+        this.monitorStart.disabled = !usable || busy || !transport;
+        this.monitorStart.textContent = this.connection ? 'Đọc Serial' : 'Kết nối và đọc Serial';
+        this.readExisting.disabled = !usable || busy || !transport;
         this.monitorStop.disabled = !this.monitoring; this.baud.disabled = busy;
         this.sourceFile.accept = this.board.value === 'arduino-uno-r3' ? '.ino,.cpp,.h,.txt' : '.py,.txt';
         this.source.maxLength = this.sourceLimit();
@@ -202,7 +211,7 @@ export class HardwarePanel {
         else if (!transport) this.support.textContent = 'Trình duyệt này chưa hỗ trợ kết nối USB cho bo đã chọn. Dùng Chrome/Edge trên máy tính hoặc tải tệp HEX để nạp bằng công cụ phù hợp.';
         else this.support.textContent = 'Dùng cáp USB truyền dữ liệu. Trình duyệt chỉ kết nối khi bạn bấm nút và chọn thiết bị.';
         this.compilerNotice.hidden = this.board.value !== 'arduino-uno-r3' || this.unoCompilerAvailable !== false;
-        this.compilerMessage.textContent = 'Mã mẫu có thể nạp ngay. Để biên dịch mã Arduino đã sửa, cần kết nối máy chủ biên dịch; hoặc mở tệp HEX đã có. ';
+        this.compilerMessage.textContent = 'Mã mẫu có thể nạp ngay. Để biên dịch mã Arduino đã sửa, cần kết nối máy chủ biên dịch; hoặc mở tệp HEX đã có. Chương trình đã nạp trên bo vẫn đọc được qua Serial mà không cần chuẩn bị hay nạp lại. ';
         if (this.firmware) this.firmwareLabel.textContent = this.firmwareOrigin || `Chương trình cho ${board.name} đã sẵn sàng để tải hoặc nạp.`;
         else if (!this.compiledSource && !this.source.value) this.firmwareLabel.textContent = 'Chưa có chương trình đã chuẩn bị.';
     }
@@ -335,7 +344,13 @@ export class HardwarePanel {
             });
             if (!this.current(epoch, signal) || board !== this.board.value) { await this.release(connection); throw aborted(); }
             if (!connection || connection.board !== board) { await this.release(connection); throw new Error('Thiết bị trả về không khớp loại bo đã chọn.'); }
-            this.connection = connection; this.setStatus(`Đã chọn ${BOARDS[board].name}. Chỉ bấm Nạp khi sơ đồ và chương trình đã sẵn sàng.`, 'ready');
+            this.connection = connection;
+            this.clearConnectionWatcher();
+            const dispose = this.controller?.watchConnection?.(connection, () => { void this.connectionLost(connection); });
+            if (typeof dispose === 'function') this.connectionWatcher = { connection, dispose };
+            this.setStatus(board === 'arduino-uno-r3'
+                ? 'Đã chọn Arduino Uno. Mở Serial Monitor để đọc chương trình đang chạy; chỉ bấm Nạp khi muốn thay chương trình.'
+                : `Đã chọn ${BOARDS[board].name}. Chỉ bấm Nạp khi sơ đồ và chương trình đã sẵn sàng.`, 'ready');
         });
     }
     async flashDevice() {
@@ -356,7 +371,23 @@ export class HardwarePanel {
         if (!this.busy || !this.abortController || this.abortController.signal.aborted) return;
         this.abortController.abort(); this.setStatus('Đang hủy thao tác. Đóng hộp thoại chọn thiết bị nếu đang mở.', 'working'); this.updateControls();
     }
-    async release(connection) { if (connection) { try { await this.controller?.disconnect?.(connection); } catch { /* Device may already have disconnected; no stale handle is retained. */ } } }
+    clearConnectionWatcher(connection) {
+        const watcher = this.connectionWatcher;
+        if (!watcher || connection && watcher.connection !== connection) return;
+        this.connectionWatcher = null;
+        try { watcher.dispose(); } catch { /* A device may already be detached. */ }
+    }
+    async connectionLost(connection) {
+        if (this.connection !== connection) return;
+        const epoch = this.epoch, tasks = [this.task, this.monitorTask].filter(Boolean);
+        this.connection = null; this.clearConnectionWatcher(connection);
+        this.abortController?.abort(); this.monitorAbort?.abort();
+        await Promise.allSettled(tasks); await this.release(connection);
+        if (epoch !== this.epoch || !this.canUse()) return;
+        this.setStatus('USB đã ngắt kết nối. Cắm lại cáp, mở Serial Monitor và bấm Kết nối và đọc Serial. Chương trình đã nạp vẫn ở trên bo.', 'error');
+        this.updateControls();
+    }
+    async release(connection) { if (connection) { this.clearConnectionWatcher(connection); try { await this.controller?.disconnect?.(connection); } catch { /* Device may already have disconnected; no stale handle is retained. */ } } }
     async disconnectDevice() {
         if (this.busy || !this.connection || !this.canUse()) return;
         await this.stopMonitor(); const connection = this.connection;
@@ -385,18 +416,40 @@ export class HardwarePanel {
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
     async startMonitor() {
-        if (!this.canUse() || this.busy || this.monitoring || !this.connection || this.board.value !== 'arduino-uno-r3' || typeof this.controller?.monitor !== 'function') return;
-        const epoch = this.epoch, controller = this.monitorAbort = new AbortController(); this.monitoring = true; this.updateControls();
-        this.setStatus('Đang đọc Serial. Dừng đọc trước khi chuẩn bị hoặc nạp chương trình.', 'working');
-        const task = Promise.resolve().then(() => this.controller.monitor(this.connection, { baudRate: Number(this.baud.value), signal: controller.signal,
-            onData: value => { if (this.current(epoch, controller.signal)) this.serialOutput.textContent = (this.serialOutput.textContent + String(value)).slice(-16384); } }))
-            .catch(error => { if (epoch === this.epoch && !controller.signal.aborted) this.showError(error); })
-            .finally(() => { if (epoch === this.epoch) { this.monitoring = false; this.monitorTask = null; this.updateControls(); if (controller.signal.aborted) this.setStatus('Đã dừng đọc Serial.', 'ready'); } });
+        if (!this.canUse() || this.busy || this.monitoring || this.board.value !== 'arduino-uno-r3' || typeof this.controller?.monitor !== 'function') return;
+        const epoch = this.epoch;
+        // connectDevice invokes the browser picker synchronously in this click.
+        // Reading an already programmed kit never prepares or flashes firmware.
+        if (!this.connection) await this.connectDevice();
+        if (epoch !== this.epoch || !this.canUse() || !this.connection || this.busy || this.monitoring) return;
+        const connection = this.connection, baud = Number(this.baud.value), controller = this.monitorAbort = new AbortController();
+        this.monitoring = true; this.updateControls();
+        const idleMessage = `Chưa nhận dữ liệu Serial trong 8 giây ở ${baud} baud. Kiểm tra tốc độ trùng Serial.begin(...), mã có Serial.print/println và đúng cổng USB. Có thể bấm RESET trên bo để chạy lại; chưa cần nạp lại chương trình.`;
+        let idleTimer;
+        const waitForData = () => {
+            clearTimeout(idleTimer);
+            idleTimer = setTimeout(() => { if (this.current(epoch, controller.signal)) this.setStatus(idleMessage, 'waiting'); }, 8000);
+        };
+        this.setStatus(`Đang mở Serial ở ${baud} baud. Chờ dữ liệu từ chương trình trên bo…`, 'working'); waitForData();
+        const task = Promise.resolve().then(() => this.controller.monitor(connection, { baudRate: baud, signal: controller.signal,
+            onData: value => { if (this.current(epoch, controller.signal) && value) {
+                this.serialOutput.textContent = (this.serialOutput.textContent + String(value)).slice(-16384);
+                this.setStatus(`Đang nhận dữ liệu Serial ở ${baud} baud. Dừng đọc trước khi nạp chương trình khác.`, 'working'); waitForData();
+            } } }))
+            .catch(async error => {
+                if (epoch !== this.epoch || controller.signal.aborted) return;
+                if (error?.code !== 'HARDWARE_DEVICE_BUSY' && this.connection === connection) {
+                    this.connection = null; await this.release(connection);
+                }
+                if (epoch === this.epoch && this.canUse()) this.showError(error);
+            })
+            .finally(() => { clearTimeout(idleTimer); if (epoch === this.epoch) { this.monitoring = false; this.monitorTask = null; this.updateControls(); if (controller.signal.aborted) this.setStatus('Đã dừng đọc Serial.', 'ready'); } });
         this.monitorTask = task; await task;
     }
     async stopMonitor() { this.monitorAbort?.abort(); if (this.monitorTask) await this.monitorTask; }
     hasDraft() { return this.dirty || this.drafts.size > 0 || this.busy; }
     destroy() {
+        this.clearConnectionWatcher();
         this.abortController?.abort(); this.monitorAbort?.abort(); this.epoch++;
         this.controller?.clearPrivateData?.();
         const connection = this.connection, tasks = [this.task, this.monitorTask].filter(Boolean);

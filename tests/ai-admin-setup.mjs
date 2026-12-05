@@ -52,6 +52,27 @@ function fixture({ configured = false, model = false, onRequest } = {}) {
 }
 const config = (apiKey = key) => ({ providerId: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', modelId: 'fixture-model', apiKey });
 
+// Vision is an explicit model capability, not inferred from a provider/model name.
+{
+    const {client,calls}=fixture({configured:true,model:true});
+    await client.saveConnection({...config(''),supportsImages:true});
+    assert(calls.at(-1).body.capabilities.includes('vision'));
+    assert(calls.find(item=>item.path.endsWith('/config')).body.provider.endpoints[0].capabilities.includes('vision'));
+}
+{
+    const {client,calls,session}=fixture({configured:true,model:true});
+    const request=session.request.bind(session);
+    session.request=async(path,options={})=>{
+        const result=await request(path,options);
+        return path==='/v1/admin/ai/models'&&!options.method?result.map(model=>({...model,capabilities:['chat','tools','vision']})):result;
+    };
+    await client.saveConnection(config(''));
+    assert(calls.at(-1).body.capabilities.includes('vision'),'Saving unrelated settings must retain an existing vision declaration');
+    await client.saveConnection({...config(''),supportsImages:false});
+    assert(!calls.at(-1).body.capabilities.includes('vision'),'Explicit uncheck removes vision from this model');
+}
+assert.throws(()=>validateAiConnection({...config(),supportsImages:'true'}));
+
 assert.equal(canConfigureAi(admin()), true);
 assert.equal(canConfigureAi({ ...admin(), roles: [{ group: 'MANAGER', scopeType: 'COURSE' }] }), false);
 assert.equal(canConfigureAi({ ...admin(), isEmailVerified: false }), false);

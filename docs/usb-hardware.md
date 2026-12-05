@@ -26,6 +26,14 @@ Dùng **Chrome hoặc Edge trên máy tính**, truy cập bằng HTTPS và cáp 
 6. Bấm **Nạp vào bo** và giữ cáp trong suốt quá trình. Sửa mã hoặc đổi bo thì phải chuẩn bị lại. Có thể bấm **Hủy thao tác**; nếu đang ghi thì nạp lại toàn bộ chương trình trước khi sử dụng.
 7. Kiểm tra kết quả trên bộ kit. Với Uno có `Serial.begin(9600)` hoặc `Serial.begin(115200)`, mở **Serial Monitor**, chọn cùng tốc độ và bấm **Đọc Serial**. Dừng đọc trước khi nạp lại.
 
+### Đọc lại cảm biến sau khi rút và cắm USB
+
+Chương trình nằm trong bộ nhớ của Uno sau khi rút cáp. Để xem lại số đo, mở **Serial Monitor · Arduino**, chọn tốc độ trùng `Serial.begin(...)`, rồi bấm **Kết nối và đọc Serial** và chọn đúng cổng. Không cần bấm Chuẩn bị chương trình hoặc Nạp vào bo khi chỉ muốn đọc lại chương trình đang có. Đóng Serial Monitor của Arduino IDE hoặc tab khác trước khi dùng cổng trên web. Mở cổng có thể làm Uno chạy lại từ đầu.
+
+Nếu rút cáp hoặc cổng báo lỗi, web bỏ kết nối cũ để bạn chọn lại cổng. Nếu chưa có dữ liệu sau 8 giây, kiểm tra tốc độ, `Serial.print/println`, dây nguồn và cảm biến; có thể bấm RESET để chạy lại chương trình. Các lựa chọn tốc độ gồm 9600, 19200, 38400, 57600 và 115200 baud.
+
+Thông báo **“Bộ biên dịch Arduino chưa được kết nối”** chỉ nói về bước tạo firmware mới từ mã đã sửa. Nó không cho biết chương trình cũ trên bo đã mất. Nút **Đọc chương trình đang có** mở phần Serial mà không gửi yêu cầu biên dịch, nạp lại hoặc chọn cổng thay người dùng.
+
 Uno báo hoàn tất sau khi đọc lại và đối chiếu toàn bộ trang flash đã ghi. micro:bit báo DAPLink đã nhận tệp sau phản hồi đóng tệp của thiết bị; đây không phải phép đo hoạt động của mạch hay đọc lại toàn bộ flash. Bài học chỉ được đánh dấu theo quy trình thực hành hiện có, không tự hoàn thành vì đã nạp USB.
 
 ## Bật biên dịch mã Arduino đã chỉnh sửa
@@ -33,6 +41,8 @@ Uno báo hoàn tất sau khi đọc lại và đối chiếu toàn bộ trang fl
 Backend chính không chạy trình biên dịch. Cần triển khai thư mục [`hardware-compiler`](../hardware-compiler/README.md) thành một Docker Web Service riêng. Bộ biên dịch dùng cấu hình Arduino Uno ATmega328P, 16 MHz, xử lý prototype và các thư viện chuẩn EEPROM, Wire, SPI, SoftwareSerial. Thư viện ngoài cần được bổ sung có kiểm soát; giao diện sẽ báo rõ khi thư viện chưa hỗ trợ. Mã định danh nội bộ `arduino-uno-r3` được giữ để tương thích với các bản mã và dữ liệu đã lưu; nó không yêu cầu bo phải có chữ R3.
 
 Trên Render:
+
+Có thể dùng [Deploy to Render](https://render.com/deploy?repo=https://github.com/thaivikhang2-byte/ST-ROBOT) để tạo riêng worker từ Blueprint `render.yaml`. Blueprint chọn gói Free và tạo khóa riêng; không thay cấu hình backend/database hiện có. Sau khi worker chạy, lấy URL và giá trị `HARDWARE_COMPILER_SECRET` trong Environment của worker rồi đặt cùng hai biến trên backend như bước 5 dưới đây. Không gửi khóa này qua chat. Worker Free có thể ngủ, nên lượt biên dịch đầu sau thời gian không dùng có thể phải chờ khởi động hoặc thử lại; đọc Serial không dùng worker.
 
 1. Tạo **New → Web Service**, chọn cùng repository/nhánh đang triển khai ST-Robot. Chọn **Docker**.
 2. Đặt **Root Directory** là `hardware-compiler`, **Dockerfile Path** là `./Dockerfile`, Docker build context là thư mục gốc của dịch vụ. Không dùng build/start command của backend NestJS.

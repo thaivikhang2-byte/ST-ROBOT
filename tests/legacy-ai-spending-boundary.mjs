@@ -8,6 +8,8 @@ const envNames = ['NODE_ENV', 'AI_PROVIDER', 'ALLOWED_ORIGIN', 'WOKU_API_KEY', '
 const previous = Object.fromEntries(envNames.map(name => [name, process.env[name]]));
 const origin = 'https://legacy-boundary.test';
 const question = 'private-fixture-question';
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0V8AAAAASUVORK5CYII=';
+const image={dataUrl:'data:image/png;base64,'+png};
 const key = 'private-fixture-not-a-real-key';
 const template = listTemplates({ courseId: 'arduino', lessonId: 'led' })[0].id;
 const json = value => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } });
@@ -91,8 +93,8 @@ try {
       metadataCalls.push({ path, options }); return policy;
     } }, fetchImpl: async () => { fetches++; throw Error('No legacy vision under the managed budget'); } });
     await assert.rejects(client.requestReply('/api/tutor', { course: 'arduino', lesson: 'led', question,
-      images: [{ dataUrl: 'private-image-not-sent' }] }), error => error.code === 'AI_IMAGE_UNSUPPORTED'
-        && !error.retryable && /ảnh chưa được gửi/.test(error.message));
+      images: [image] }), error => error.code === 'AI_IMAGE_UNSUPPORTED'
+        && !error.retryable && /ảnh chưa được gửi/i.test(error.message));
     assert.equal(metadataCalls.length, 1);
     assert.equal(metadataCalls[0].path, '/v1/ai/agent/status?mode=EDUCATIONAL');
     assert.equal(metadataCalls[0].options.method, undefined);
@@ -103,18 +105,21 @@ try {
   const unavailable = createAiClient({ account: { ...account, user: { id: owner },
     async request() { throw Error('Private provider failure must not reach UI'); } },
     fetchImpl: async () => { fetches++; throw Error('No fallback when policy cannot be confirmed'); } });
-  await assert.rejects(unavailable.requestReply('/api/tutor', { question, images: [{}] }), error =>
-    error.code === 'AI_IMAGE_UNSUPPORTED' && !error.message.includes('Private provider failure'));
+  await assert.rejects(unavailable.requestReply('/api/tutor', { question, images: [image] }), error =>
+    error.code === 'AI_NETWORK' && !error.message.includes('Private provider failure'));
   assert.equal(fetches, 0);
 
-  const legacyRequests = [];
-  const allowed = createAiClient({ account: { ...account, user: { id: owner }, async request() {
-    return { economyEnabled: false, spendingEnabled: false, supportsImages: false };
-  } }, fetchImpl: async (url, options) => { legacyRequests.push({url, options});
-    return url.endsWith('/health') ? json({ok:true, ai:{generationEnabled:true}}) : json({reply:'Image fixture reply.'}); } });
-  assert.equal(await allowed.requestReply('/api/tutor', { question, images: [{dataUrl:'fixture-image'}] }), 'Image fixture reply.');
-  assert.deepEqual(legacyRequests.map(row => row.url), [AI_SERVICE_ORIGIN + '/health', AI_SERVICE_ORIGIN + '/api/tutor']);
-  assert.equal(JSON.parse(legacyRequests[1].options.body).images[0].dataUrl, 'fixture-image');
+  const managedCalls = [];
+  const allowed = createAiClient({ account: { ...account, user: { id: owner }, async request(path,options) {
+    managedCalls.push({path,options});
+    return path.endsWith('status?mode=EDUCATIONAL')
+      ? { economyEnabled:true,spendingEnabled:true,supportsImages:true }
+      : {message:'Image fixture reply.'};
+  } }, fetchImpl:async()=>{fetches++;throw Error('Account images must stay within managed spending');} });
+  assert.equal(await allowed.requestReply('/api/tutor',{question,images:[image]}),'Image fixture reply.');
+  assert.deepEqual(managedCalls.map(row=>row.path),['/v1/ai/agent/status?mode=EDUCATIONAL','/v1/ai/agent/chat']);
+  assert.deepEqual(managedCalls[1].options.body.images,[{mimeType:'image/png',dataBase64:png}]);
+  assert.equal(fetches,0);
 
   const disabled = createAiClient({ account: { configured: false }, fetchImpl: async url => {
     assert.ok(url.endsWith('/health'), 'A disabled legacy service must not receive the question');

@@ -36,8 +36,9 @@ const controller={
    return connection.board==='arduino-uno-r3'?{verified:true}:{transportAcknowledged:true};
  },
  async disconnect(connection){calls.push({kind:'disconnect',board:connection.board})},
+ watchConnection(connection,onDisconnect){const key={connection,onDisconnect};(window.watchers ||= new Set()).add(key);window.dropUsb=()=>onDisconnect();return()=>window.watchers.delete(key)},
  async loadHex({board,hex}){calls.push({kind:'hex',board});if(!hex.startsWith(':'))throw Error('HEX không hợp lệ');return{board,hex,imported:true}},
- async monitor(connection,{signal,onData}){calls.push({kind:'monitor'});onData('Serial fixture <b>not HTML</b>\n');await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))}
+ async monitor(connection,{signal,onData}){calls.push({kind:'monitor'});if(mode.monitorError)throw{code:'HARDWARE_DEVICE_DISCONNECTED',message:'USB fixture detached'};if(!mode.monitorSilent)onData('Serial fixture <b>not HTML</b>\n');window.serialData=onData;await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))}
 };
 window.panel=new HardwarePanel(document.getElementById('host'),{controller,
  isCurrent:c=>c.ownerId===owner&&c.courseId===course,
@@ -71,6 +72,37 @@ with sync_playwright() as pw:
         checks.append('guest and page load never request a device or compile')
         page.evaluate('setOwner("owner-a")');page.locator('#hardwarePanel>summary').click()
         page.wait_for_function('calls.filter(c=>c.kind==="status").length===1')
+        # A returning learner can read existing firmware without preparing or
+        # flashing another program, starting from an empty page connection.
+        page.locator('#hardwareMonitor>summary').click()
+        expect(page.locator('#hardwareMonitorStart')).to_have_text('Kết nối và đọc Serial')
+        page.locator('#hardwareMonitorStart').click()
+        expect(page.locator('#hardwareSerialOutput')).to_contain_text('Serial fixture')
+        assert page.evaluate('calls.filter(c=>c.kind==="compile"||c.kind==="flash").length')==0
+        page.evaluate('dropUsb()')
+        expect(page.locator('#hardwareStatus')).to_contain_text('USB đã ngắt kết nối')
+        expect(page.locator('#hardwareConnect')).to_be_enabled()
+        expect(page.locator('#hardwareMonitorStart')).to_have_text('Kết nối và đọc Serial')
+        assert page.evaluate('panel.connection===null && watchers.size===0')
+        page.evaluate('mode.monitorError=true')
+        page.locator('#hardwareMonitorStart').click()
+        expect(page.locator('#hardwareStatus')).to_contain_text('USB fixture detached')
+        expect(page.locator('#hardwareConnect')).to_be_enabled()
+        assert page.evaluate('panel.connection===null && watchers.size===0')
+        page.evaluate('mode.monitorError=false;mode.monitorSilent=true')
+        page.locator('#hardwareMonitorStart').click()
+        expect(page.locator('#hardwareStatus')).to_contain_text('Chưa nhận dữ liệu Serial trong 8 giây',timeout=11000)
+        expect(page.locator('#hardwareStatus')).to_contain_text('Serial.begin')
+        page.evaluate('serialData("distance=12.5 cm\\n")')
+        expect(page.locator('#hardwareStatus')).to_contain_text('Đang nhận dữ liệu Serial')
+        expect(page.locator('#hardwareSerialOutput')).to_contain_text('distance=12.5 cm')
+        page.locator('#hardwareMonitorStop').click()
+        expect(page.locator('#hardwareStatus')).to_contain_text('Đã dừng đọc')
+        page.locator('#hardwareDisconnect').click()
+        expect(page.locator('#hardwareStatus')).to_contain_text('Đã đóng kết nối')
+        page.locator('#hardwareMonitor>summary').click()
+        page.evaluate('mode.monitorSilent=false;calls.length=0')
+        checks.append('existing firmware read without compile/flash, unplug/error recovery, explicit reconnect and actionable no-data baud guidance')
         page.evaluate('panel.options.hasSample=false;panel.options.hasSaved=false;panel.updateControls()')
         expect(page.locator('#hardwareUseSample')).to_be_disabled();expect(page.locator('#hardwareUseSaved')).to_be_disabled()
         page.evaluate('panel.options.hasSample=true;panel.options.hasSaved=true;panel.updateControls()')
@@ -78,6 +110,11 @@ with sync_playwright() as pw:
         page.evaluate('mode.status=false;panel.loadStatus(true)')
         expect(page.locator('.hardware-compiler-notice')).to_be_visible()
         expect(page.locator('.hardware-compiler-notice')).to_contain_text('Mã mẫu có thể nạp ngay')
+        previous=page.evaluate('calls.filter(c=>c.kind==="connect"||c.kind==="compile"||c.kind==="flash").length')
+        page.locator('#hardwareReadExisting').click()
+        expect(page.locator('#hardwareMonitor')).to_have_attribute('open','')
+        assert page.evaluate('calls.filter(c=>c.kind==="connect"||c.kind==="compile"||c.kind==="flash").length')==previous
+        page.locator('#hardwareMonitor>summary').click()
         expect(page.locator('#hardwarePrepare')).to_be_enabled()
         page.locator('#hardwarePrepare').click();expect(page.locator('#hardwareDownloadHex')).to_be_enabled()
         expect(page.locator('#hardwareFlash')).to_be_disabled()
@@ -96,6 +133,7 @@ with sync_playwright() as pw:
         checks.append('source edits invalidate firmware and unacknowledged flash never reports success')
         page.evaluate('mode.compileError=true');page.locator('#hardwarePrepare').click()
         expect(page.locator('#hardwareDiagnostics pre')).to_contain_text('Dòng 7, cột 3: expected semicolon')
+        expect(page.locator('#hardwareMonitorStart')).to_be_enabled()
         assert page.evaluate('window.bad') is None
         page.evaluate('mode.compileError=false')
         page.locator('#hardwarePrepare').click();expect(page.locator('#hardwareDownloadHex')).to_be_enabled()

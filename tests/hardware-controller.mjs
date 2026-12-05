@@ -75,6 +75,82 @@ await readStarted;const stoppedAt=Date.now();stopReading.abort();await stalledMo
 assert.ok(Date.now()-stoppedAt<2000,'a stalled native read/cancel must not trap account-scope cleanup');
 assert.equal(monitorClosed,1);
 
+// Opening an existing programmed Uno is a read-only operation. The data may
+// cross USB packets in the middle of a UTF-8 code point, so decode as a stream.
+const serialText='Khoảng cách: 42.5 cm\n';
+class MonitorPort {
+    constructor(text=serialText){this.text=text;this.events=[];this.readable=this.writable=null;this.opens=0;this.closes=0;this.writes=0;}
+    async open(options){
+        this.opens++;this.options=options;this.events.push('open');
+        this.readable=new ReadableStream({start:stream=>{this.input=stream;}});
+        this.writable=new WritableStream({write:()=>{this.writes++;}});
+    }
+    async setSignals(options){
+        this.events.push(['signals',options]);
+        for(const byte of new TextEncoder().encode(this.text))this.input.enqueue(Uint8Array.of(byte));
+    }
+    async close(){
+        assert.ok(!this.readable?.locked&&!this.writable?.locked,'monitor releases stream locks before closing');
+        this.closes++;this.readable=this.writable=null;
+    }
+}
+const readPort=new MonitorPort(),readConnection={board:'arduino-uno-r3',port:readPort};
+const compileRequestsBeforeMonitor=requests.length,deviceSelectionsBeforeMonitor=deviceRequests.length;
+for(const baudRate of [57600,115200]){
+    const stop=new AbortController();let text='';
+    await controller.monitor(readConnection,{baudRate,signal:stop.signal,onData:chunk=>{text+=chunk;if(text===serialText)stop.abort();}});
+    assert.equal(text,serialText,'split UTF-8 bytes must round-trip without replacement characters');
+    assert.equal(readPort.options.baudRate,baudRate);
+    assert.deepEqual(readPort.events.at(-1),['signals',{dataTerminalReady:true,requestToSend:false}]);
+}
+assert.equal(readPort.opens,2);assert.equal(readPort.closes,2);
+assert.equal(readPort.writes,0,'reading an existing program never writes firmware or Serial commands');
+assert.equal(requests.length,compileRequestsBeforeMonitor,'reading does not compile or contact a backend');
+assert.equal(deviceRequests.length,deviceSelectionsBeforeMonitor,'a selected port may be reopened without an implicit picker');
+
+// A busy port belongs to someone else; refusing the read must not close it.
+let busyClosed=0,busyOpened=0;
+const busyPort={readable:{},writable:{},async open(){busyOpened++;},async close(){busyClosed++;}};
+await assert.rejects(controller.monitor({board:'arduino-uno-r3',port:busyPort}),error=>error.code==='HARDWARE_DEVICE_BUSY');
+assert.equal(busyOpened,0);assert.equal(busyClosed,0,'busy external streams are left untouched');
+
+// Browser DOMException.code is numeric. A port removed after selection is a
+// disconnected device, not a cancelled device picker.
+let missingClosed=0;
+const removedPort={readable:null,writable:null,async open(){throw new DOMException('Device removed','NotFoundError');},async close(){missingClosed++;}};
+await assert.rejects(controller.monitor({board:'arduino-uno-r3',port:removedPort}),error=>error.code==='HARDWARE_DEVICE_DISCONNECTED');
+assert.equal(missingClosed,0,'a failed open does not claim ownership of the port');
+const cancelledPicker=createHardwareController({secureContext:true,navigatorObject:{serial:{requestPort:async()=>{throw new DOMException('No choice','NotFoundError');}}}});
+await assert.rejects(cancelledPicker.connect('arduino-uno-r3'),error=>error.code==='HARDWARE_DEVICE_NOT_SELECTED');
+
+// Native Serial disconnect notifications must only affect their own selected
+// port. A matching event aborts an idle read; disposal removes the listener.
+const serialEvents=new EventTarget();let added=0,removed=0;
+const eventAdd=serialEvents.addEventListener.bind(serialEvents),eventRemove=serialEvents.removeEventListener.bind(serialEvents);
+serialEvents.addEventListener=(...args)=>{added++;return eventAdd(...args);};
+serialEvents.removeEventListener=(...args)=>{removed++;return eventRemove(...args);};
+const watchController=createHardwareController({secureContext:true,navigatorObject:{serial:serialEvents}});
+let startedRead,wasDisconnected=0;
+const monitorStarted=new Promise(resolve=>{startedRead=resolve;});
+const idlePort=new MonitorPort('');
+idlePort.setSignals=async()=>{startedRead();};
+const idleConnection={board:'arduino-uno-r3',port:idlePort};
+const unwatch=watchController.watchConnection(idleConnection,()=>{wasDisconnected++;});
+const idleMonitor=watchController.monitor(idleConnection);
+await monitorStarted;
+const dispatchDisconnect=selectedPort=>{const event=new Event('disconnect');Object.defineProperty(event,'port',{value:selectedPort});serialEvents.dispatchEvent(event);};
+dispatchDisconnect({});
+assert.equal(wasDisconnected,0);assert.equal(idlePort.closes,0);
+dispatchDisconnect(idlePort);await idleMonitor;
+assert.equal(wasDisconnected,1);assert.equal(idlePort.closes,1);assert.equal(idlePort.writes,0);
+unwatch();dispatchDisconnect(idlePort);
+assert.equal(wasDisconnected,1,'disposed listeners cannot notify a previous account');
+assert.equal(added,1);assert.equal(removed,1);
+let previousOwnerNotified=0;
+watchController.watchConnection(idleConnection,()=>{previousOwnerNotified++;});
+watchController.clearPrivateData();dispatchDisconnect(idlePort);
+assert.equal(previousOwnerNotified,0,'private-data cleanup also removes native device listeners');
+
 let microbitCleared=0;
 const microbit=createHardwareController({account,fetchImpl:assets,navigatorObject:browser,secureContext:true,loadMicrobit:async()=>({
     buildMicrobitHex:async (text,{boardId})=>({boardId,hex:'fixture-only',sourceBytes:new TextEncoder().encode(text).length}),
@@ -92,4 +168,4 @@ await assert.rejects(diagnosticAccount.request('/v1/hardware/compile',{auth:fals
     assert.deepEqual(error.diagnostics,[{severity:'error',line:7,column:3,message:'expected semicolon'}]);return true;
 });
 await assert.rejects(diagnosticAccount.request('/v1/learner-state',{auth:false}),error=>!Object.hasOwn(error,'diagnostics'));
-console.log('PASS hardware controller: exact-source firmware integrity, authenticated custom compile, target/hash binding, explicit device gestures, cancelled/late Serial open and stalled-read cleanup, private cache clearing');
+console.log('PASS hardware controller: firmware integrity, authenticated compile, explicit gestures, read-only Serial reconnect/UTF-8/DTR, busy-port ownership, DOM disconnect classification, selected-port event cleanup, late-open/stalled-read cleanup and private cache clearing');

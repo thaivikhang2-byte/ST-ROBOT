@@ -34,10 +34,10 @@ const session={user:admin,sessionVersion:1,sessionOffline:false,subscribe(fn){li
    const provider=state.vault.providers.find(item=>item.id===deleted[1]);provider.credentials=provider.credentials.filter(item=>item.id!==deleted[2]);state.vault.revision++;return clone(state.vault);
  }
  if(path==='/v1/admin/ai/models'){
-   if(options.method==='POST'){const body=options.body;const row={id:'fixture-model-record',provider_id:body.providerId,model_id:body.modelId,enabled:true,is_default:true,max_input_tokens:body.maxInputTokens,max_output_tokens:body.maxOutputTokens,context_tokens:body.contextTokens};state.models.push(row);return clone(row);}
+   if(options.method==='POST'){const body=options.body;const row={id:'fixture-model-record',provider_id:body.providerId,model_id:body.modelId,enabled:true,is_default:true,max_input_tokens:body.maxInputTokens,max_output_tokens:body.maxOutputTokens,context_tokens:body.contextTokens,capabilities:body.capabilities};state.models.push(row);return clone(row);}
    return clone(state.models);
  }
- if(path==='/v1/admin/ai/models/fixture-model-record'){const body=options.body;const row=state.models.find(model=>model.id==='fixture-model-record');Object.assign(row,{max_input_tokens:body.maxInputTokens,max_output_tokens:body.maxOutputTokens,context_tokens:body.contextTokens});return clone(row);}
+ if(path==='/v1/admin/ai/models/fixture-model-record'){const body=options.body;const row=state.models.find(model=>model.id==='fixture-model-record');Object.assign(row,{max_input_tokens:body.maxInputTokens,max_output_tokens:body.maxOutputTokens,context_tokens:body.contextTokens,capabilities:body.capabilities});return clone(row);}
  if(path==='/v1/admin/ai/quotas/default')return {daily_requests:50,daily_tokens:100000};
  if(path.startsWith('/v1/ai/agent/capabilities'))return AI_SETUP_TOOLS.map(name=>({name}));
  if(path==='/v1/admin/ai/providers/gemini/models')return {modelIds:['fixture-model']};
@@ -88,7 +88,7 @@ attachAiAdminSetup(document.querySelector('#setup'),session);
         calls_before_invalid = page.evaluate('fake.calls.length')
         form.locator('[name="modelId"]').fill('fixture-operator@school.local')
         form.locator('[name="apiKey"]').fill(secret)
-        form.locator('input[type="checkbox"]').nth(1).check()
+        form.locator('input[type="checkbox"][required]').check()
         form.get_by_role('button', name='Lưu kết nối / mô hình', exact=True).click()
         expect(page.locator('.ai-admin-status')).to_contain_text('email đăng nhập')
         expect(form.locator('[name="apiKey"]')).to_have_value('')
@@ -96,7 +96,7 @@ attachAiAdminSetup(document.querySelector('#setup'),session);
         assert page.evaluate('fake.state.models[0]') == old_model
         form.locator('[name="modelId"]').fill('')
         form.locator('[name="apiKey"]').fill(secret)
-        form.locator('input[type="checkbox"]').nth(1).check()
+        form.locator('input[type="checkbox"][required]').check()
         form.get_by_role('button', name='Lưu kết nối / mô hình', exact=True).click()
         expect(form.locator('[name="apiKey"]')).to_have_value('')
         expect(page.locator('.ai-admin-status')).to_contain_text('Đã lưu kết nối.')
@@ -163,13 +163,13 @@ attachAiAdminSetup(document.querySelector('#setup'),session);
         # Registering tools with too little output is rejected before any write.
         calls_before_invalid = page.evaluate('fake.calls.length')
         form.locator('[name="maxOutputTokens"]').fill('1199')
-        form.locator('input[type="checkbox"]').nth(1).check()
+        form.locator('input[type="checkbox"][required]').check()
         form.get_by_role('button', name='Lưu kết nối / mô hình', exact=True).click()
         expect(page.locator('.ai-admin-status')).to_contain_text('ít nhất 1.200')
         assert page.evaluate('fake.calls.length') == calls_before_invalid
         for name, value in [('maxInputTokens', '6000'), ('maxOutputTokens', '1200'), ('contextTokens', '8192')]:
             form.locator('[name="' + name + '"]').fill(value)
-        form.locator('input[type="checkbox"]').nth(1).check()
+        form.locator('input[type="checkbox"][required]').check()
         form.get_by_role('button', name='Lưu kết nối / mô hình', exact=True).click()
         expect(page.locator('.ai-admin-status')).to_contain_text('Đã lưu kết nối và mô hình')
         assert page.evaluate('fake.state.credentials') == 1, 'An empty key must preserve saved credentials'
@@ -181,7 +181,7 @@ attachAiAdminSetup(document.querySelector('#setup'),session);
         # Explicitly changing the visible values updates the same stored model.
         for name, value in [('maxInputTokens', '32768'), ('maxOutputTokens', '2048'), ('contextTokens', '65536')]:
             form.locator('[name="' + name + '"]').fill(value)
-        form.locator('input[type="checkbox"]').nth(1).check()
+        form.locator('input[type="checkbox"][required]').check()
         form.get_by_role('button', name='Lưu kết nối / mô hình', exact=True).click()
         expect(page.locator('.ai-admin-status')).to_contain_text('Đã lưu kết nối và mô hình')
         model_patch = page.evaluate('fake.calls.find(call=>call.path==="/v1/admin/ai/models/fixture-model-record"&&call.method==="PATCH").body')
@@ -205,7 +205,7 @@ attachAiAdminSetup(document.querySelector('#setup'),session);
         config_calls = page.evaluate('fake.calls.filter(call=>call.path.endsWith("/config")).length')
         page.evaluate('fake.nextPause=true')
         form.locator('[name="apiKey"]').fill(secret)
-        form.locator('input[type="checkbox"]').nth(1).check()
+        form.locator('input[type="checkbox"][required]').check()
         form.get_by_role('button', name='Lưu kết nối / mô hình', exact=True).click()
         page.wait_for_function('count=>fake.calls.filter(call=>call.path.endsWith("/config")).length===count', arg=config_calls + 1)
         page.evaluate('fake.changeUser({id:"fixture-student",isEmailVerified:true,permissions:[],roles:[{group:"STUDENT",scopeType:"SELF"}]});fake.release()')

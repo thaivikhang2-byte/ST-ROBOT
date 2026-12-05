@@ -78,7 +78,7 @@ with sync_playwright() as pw:
         assert not any(path.endswith('/compile') for path in calls)
         assert page.evaluate('hardwarePanel.firmware.origin')=='sample'
         page.locator('#hardwareConnect').click()
-        expect(page.locator('#hardwareStatus')).to_contain_text('chưa chọn thiết bị USB')
+        expect(page.locator('#hardwareStatus')).to_contain_text('chọn thiết bị USB')
         expect(page.locator('#hardwareFlash')).to_be_disabled()
         assert page.evaluate('__hardwarePickers')==1
         page.locator('#labWorkNotes').fill('Native editor notes must stay separate from hardware source.')

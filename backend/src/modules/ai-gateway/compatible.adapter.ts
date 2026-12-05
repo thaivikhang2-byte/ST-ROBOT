@@ -14,6 +14,12 @@ export class CompatibleAdapter implements AiAdapter {
     const messages: ChatCompletionMessageParam[] = dto.messages.map((m) => {
       if (m.role === 'tool')
         return { role: 'tool', content: m.content, tool_call_id: m.toolCallId! };
+      if (m.role === 'user' && m.images?.length)
+        return { role: 'user', content: [
+          ...(m.content ? [{ type: 'text' as const, text: m.content }] : []),
+          ...m.images.map(image => ({ type: 'image_url' as const,
+            image_url: { url: `data:${image.mimeType};base64,${image.dataBase64}`, detail: 'low' as const } })),
+        ] };
       if (m.role === 'assistant')
         return {
           role: 'assistant',

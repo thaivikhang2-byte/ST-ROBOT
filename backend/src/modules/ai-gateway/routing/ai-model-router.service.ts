@@ -114,6 +114,8 @@ export class AiModelRouterService {
     hasActiveTools: boolean;
     hasPremiumPermission: boolean;
     preferEconomy?: boolean;
+    /** Explicit server-approved capability and local provider-availability filter. */
+    eligibleModelIds?: string[];
   }): Promise<RoutingDecision> {
     const base = this.classifyRequest({
       message: options.message,
@@ -126,6 +128,7 @@ export class AiModelRouterService {
         enabled: true,
         provider: { enabled: true },
         ...(!options.hasPremiumPermission ? { premium: false } : {}),
+        ...(options.eligibleModelIds ? { id: { in: options.eligibleModelIds } } : {}),
       },
       orderBy: [{ is_default: 'desc' }, { created_at: 'asc' }],
     });

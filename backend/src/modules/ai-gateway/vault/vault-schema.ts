@@ -20,9 +20,10 @@ export const PROVIDER_CAPABILITIES: Record<ProviderType, readonly string[]> = {
     'temperature',
     'structured_output',
     'reasoning_context',
+    'vision',
     'model-list',
   ],
-  anthropic: ['chat', 'streaming', 'tools', 'temperature', 'reasoning_context', 'structured_output', 'model-list'],
+  anthropic: ['chat', 'streaming', 'tools', 'temperature', 'reasoning_context', 'structured_output', 'vision', 'model-list'],
   gemini: [
     'chat',
     'streaming',
@@ -36,6 +37,7 @@ export const PROVIDER_CAPABILITIES: Record<ProviderType, readonly string[]> = {
   ],
   'openai-compatible': [
     'chat',
+    'vision',
     'streaming',
     'tools',
     'temperature',
@@ -45,6 +47,7 @@ export const PROVIDER_CAPABILITIES: Record<ProviderType, readonly string[]> = {
   ],
   openrouter: [
     'chat',
+    'vision',
     'streaming',
     'tools',
     'temperature',

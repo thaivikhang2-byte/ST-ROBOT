@@ -42,6 +42,9 @@ export class AnthropicAdapter implements AiAdapter {
           content.push({ type: 'redacted_thinking', data: context.data! });
       }
       if (message.content) content.push({ type: 'text', text: message.content });
+      for (const image of message.images ?? []) content.push({ type: 'image', source: {
+        type: 'base64', media_type: image.mimeType, data: image.dataBase64,
+      } });
       for (const call of message.toolCalls ?? [])
         content.push({ type: 'tool_use', id: call.id, name: call.name, input: call.arguments });
       messages.push({ role: message.role, content });

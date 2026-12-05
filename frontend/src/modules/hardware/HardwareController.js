@@ -15,9 +15,10 @@ async function digest(source) {
     const result = await crypto.subtle.digest('SHA-256', encoder.encode(source));
     return [...new Uint8Array(result)].map(value => value.toString(16).padStart(2, '0')).join('');
 }
-const serialMessage = error => {
-    if (error?.code) return error;
-    if (error?.name === 'NotFoundError') return failure('HARDWARE_DEVICE_NOT_SELECTED', 'Chưa chọn thiết bị USB. Bấm kết nối để chọn lại.');
+const serialMessage = (error, { selecting = false } = {}) => {
+    if (typeof error?.code === 'string') return error;
+    if (error?.name === 'NotFoundError' && selecting) return failure('HARDWARE_DEVICE_NOT_SELECTED', 'Chưa chọn thiết bị USB. Bấm kết nối để chọn lại.');
+    if (error?.name === 'InvalidStateError') return failure('HARDWARE_DEVICE_BUSY', 'Cổng đang được dùng. Đóng Serial Monitor ở Arduino IDE hoặc tab khác rồi thử đọc lại.');
     if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') return failure('HARDWARE_PERMISSION_DENIED', 'Trình duyệt chưa cho phép truy cập thiết bị. Kiểm tra quyền kết nối USB của trang.');
     return failure('HARDWARE_DEVICE_DISCONNECTED', 'Không truy cập được thiết bị. Kiểm tra cáp truyền dữ liệu và đóng chương trình khác đang dùng cổng.');
 };
@@ -45,7 +46,7 @@ export function createHardwareController({ account = accountService, navigatorOb
     fetchImpl = globalThis.fetch?.bind(globalThis),
     loadUno = () => import('./UnoUploader.js?v=uno-family-v2'),
     loadMicrobit = () => import('./MicrobitUploader.js?v=hardware-v1') } = {}) {
-    const sessions = new Map();
+    const sessions = new Map(), connectionWatchers = new Set();
     let microbitModule, sampleManifest;
     const microbitLoader = async () => { microbitModule = await loadMicrobit(); return microbitModule; };
     async function preparedSample(sourceHash, signal) {
@@ -141,7 +142,21 @@ export function createHardwareController({ account = accountService, navigatorOb
             const request = board === 'arduino-uno-r3'
                 ? navigatorObject.serial.requestPort().then(port => ({ board, port }))
                 : navigatorObject.usb.requestDevice({ filters: [{ vendorId: 0x0d28, productId: 0x0204 }] }).then(device => ({ board, device }));
-            return request.catch(error => { throw serialMessage(error); });
+            return request.catch(error => { throw serialMessage(error, { selecting: true }); });
+        },
+        watchConnection(connection, onDisconnect) {
+            const device = connection?.port || connection?.device;
+            const events = connection?.port ? navigatorObject?.serial : navigatorObject?.usb;
+            if (!device || typeof events?.addEventListener !== 'function') return () => {};
+            const disconnected = event => {
+                const target = event.port || event.device || event.target;
+                if (target !== device) return;
+                sessions.get(connection)?.control.abort();
+                try { onDisconnect?.(); } catch { /* UI feedback cannot block USB cleanup. */ }
+            };
+            events.addEventListener('disconnect', disconnected);
+            const dispose = () => { events.removeEventListener('disconnect', disconnected); connectionWatchers.delete(dispose); };
+            connectionWatchers.add(dispose); return dispose;
         },
         async flash(connection, firmware, { signal, onProgress } = {}) {
             if (connection?.board !== firmware?.board) throw failure('HARDWARE_BOARD_MISMATCH', 'Chương trình và kết nối USB phải thuộc cùng loại bo.');
@@ -158,14 +173,19 @@ export function createHardwareController({ account = accountService, navigatorOb
             if (connection?.board !== 'arduino-uno-r3') throw failure('HARDWARE_MONITOR_UNSUPPORTED', 'Serial Monitor hiện dành cho Arduino Uno dùng ATmega328P.');
             if (![9600, 19200, 38400, 57600, 115200].includes(Number(baudRate))) throw failure('HARDWARE_BAUD_INVALID', 'Chọn tốc độ Serial phù hợp chương trình.');
             return operation(connection, signal, async operationSignal => {
-                const port = connection.port; let reader;
+                const port = connection.port; let reader, openedHere = false;
                 const stop = () => { void reader?.cancel().catch(() => {}); };
                 try {
                     if (port.readable || port.writable) throw failure('HARDWARE_DEVICE_BUSY', 'Cổng đang được dùng. Dừng nạp hoặc đóng Serial Monitor khác.');
                     await boundedDevice(() => port.open({ baudRate: Number(baudRate), bufferSize: 4096 }), 10000,
-                        { signal: operationSignal, onLateSuccess: () => port.close() }); aborted(operationSignal);
+                        { signal: operationSignal, onLateSuccess: () => port.close() });
+                    openedHere = true; aborted(operationSignal);
                     reader = port.readable.getReader();
                     operationSignal.addEventListener('abort', stop, { once: true });
+                    // Assert terminal-ready for USB/serial bridges. Opening Serial
+                    // can restart a normal Uno program; no flash write occurs.
+                    if (typeof port.setSignals === 'function') await boundedDevice(
+                        () => port.setSignals({ dataTerminalReady: true, requestToSend: false }), 1500, { signal: operationSignal });
                     const decoder = new TextDecoder();
                     while (!operationSignal.aborted) {
                         // An idle monitor may wait indefinitely, but account changes
@@ -180,7 +200,7 @@ export function createHardwareController({ account = accountService, navigatorOb
                     operationSignal.removeEventListener('abort', stop);
                     try { if (reader) await boundedDevice(() => reader.cancel(), 1000); } catch { /* Already disconnected or native driver stalled. */ }
                     try { reader?.releaseLock(); } catch { /* Already released. */ }
-                    try { if (port.readable || port.writable) await boundedDevice(() => port.close(), 1500); } catch { /* Port may already be gone. */ }
+                    try { if (openedHere && (port.readable || port.writable)) await boundedDevice(() => port.close(), 1500); } catch { /* Port may already be gone. */ }
                 }
             });
         },
@@ -200,6 +220,7 @@ export function createHardwareController({ account = accountService, navigatorOb
         },
         clearPrivateData() {
             for (const running of sessions.values()) running.control.abort();
+            for (const dispose of connectionWatchers) dispose();
             microbitModule?.clearMicrobitUploadCache?.();
         },
     };

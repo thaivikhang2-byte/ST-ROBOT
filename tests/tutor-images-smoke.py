@@ -61,7 +61,11 @@ with sync_playwright() as p:
     def route_request(route):
         parsed = urlparse(route.request.url)
         origin = f'{parsed.scheme}://{parsed.netloc}'
-        if origin == AI and route.request.method == 'OPTIONS':
+        if parsed.path.endswith('/src/config/backend.config.js'):
+            # This suite isolates attachment/crop behavior in the deliberately
+            # unmanaged deployment. Account vision is checked in its own suite.
+            route.fulfill(status=200, content_type='text/javascript', body='export const BACKEND_CONFIG={apiBaseUrl:""};export function resolveBackendUrl(){return "";}')
+        elif origin == AI and route.request.method == 'OPTIONS':
             route.fulfill(status=204, headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type'})
         elif origin == AI and parsed.path == '/health':
             route.fulfill(content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body='{"ok":true,"ai":{"keyConfigured":true}}')

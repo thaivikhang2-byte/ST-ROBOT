@@ -20,6 +20,31 @@ export const AI_ACCOUNT_CODES = Object.freeze(['FEATURE_DISABLED', 'AI_MODEL_UNA
 const accountCodes = new Set(AI_ACCOUNT_CODES);
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
+const MANAGED_IMAGE_BYTES = 512 * 1024;
+
+function managedImages(value) {
+    if (value === undefined || Array.isArray(value) && value.length === 0) return [];
+    if (!Array.isArray(value) || value.length > 2) throw new AiRequestError('Mỗi câu hỏi gửi tối đa 2 ảnh PNG, JPG hoặc WebP.', {
+        code: 'AI_IMAGE_INVALID', stage: 'startup', retryable: false });
+    return value.map(image => {
+        const match = typeof image?.dataUrl === 'string' && /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(image.dataUrl);
+        if (!match || match[2].length % 4 !== 0) throw new AiRequestError('Ảnh chưa hợp lệ. Hãy thêm lại ảnh PNG, JPG hoặc WebP.', {
+            code: 'AI_IMAGE_INVALID', stage: 'startup', retryable: false });
+        if (match[2].length > Math.ceil(MANAGED_IMAGE_BYTES / 3) * 4) throw new AiRequestError('Ảnh gửi AI tối đa 512 KB sau xử lý. Hãy cắt gọn vùng cần hỏi.', {
+            code: 'AI_IMAGE_TOO_LARGE', stage: 'startup', retryable: false });
+        let bytes;
+        try { bytes = globalThis.atob(match[2]); } catch { /* Invalid encoded data is rejected below. */ }
+        const signature = typeof bytes === 'string' && (match[1] === 'image/png' ? bytes.startsWith('\x89PNG\r\n\x1a\n')
+            : match[1] === 'image/jpeg' ? bytes.startsWith('\xff\xd8\xff')
+                : bytes.startsWith('RIFF') && bytes.slice(8, 12) === 'WEBP');
+        if (!signature || globalThis.btoa(bytes) !== match[2]) throw new AiRequestError('Nội dung ảnh không đúng định dạng. Hãy chọn lại ảnh.', {
+            code: 'AI_IMAGE_INVALID', stage: 'startup', retryable: false });
+        if (bytes.length > MANAGED_IMAGE_BYTES) throw new AiRequestError('Ảnh gửi AI tối đa 512 KB sau xử lý. Hãy cắt gọn vùng cần hỏi.', {
+            code: 'AI_IMAGE_TOO_LARGE', stage: 'startup', retryable: false });
+        return { mimeType: match[1], dataBase64: match[2] };
+    });
+}
+
 export class AiRequestError extends Error {
     constructor(message, details = {}) {
         super(message);
@@ -99,8 +124,8 @@ export function createAiClient({ fetchImpl = (...args) => globalThis.fetch(...ar
         for (const key of conversations.keys()) if (key.startsWith(path + '|')) conversations.delete(key);
     }
 
-    async function accountReply(path, payload, { signal, onStatus, onContext, beforeAccountRequest } = {}) {
-        const ownerId = account.user?.id;
+    async function accountReply(path, payload, { signal, onStatus, onContext, beforeAccountRequest, images = [] } = {}) {
+        const ownerId = account.user?.id, sessionVersion = account.sessionVersion;
         const scope = [path, ownerId, path === '/api/tutor' ? payload.course : '', path === '/api/tutor' ? payload.lesson : ''].join('|');
         const endpoint = account.baseUrl + '/v1/ai/agent/chat';
         onStatus?.('replying');
@@ -108,7 +133,7 @@ export function createAiClient({ fetchImpl = (...args) => globalThis.fetch(...ar
             return await withinDeadline(async phaseSignal => {
                 const sync = await beforeAccountRequest?.();
                 if (phaseSignal.aborted) throw phaseSignal.reason || cancelled();
-                if (account.user?.id !== ownerId) throw cancelled();
+                if (account.user?.id !== ownerId || account.sessionVersion !== sessionVersion) throw cancelled();
                 const pendingSync = sync !== undefined && sync?.status !== 'synced';
                 const data = await account.request('/v1/ai/agent/chat', {
                     method: 'POST', signal: phaseSignal, timeoutMs: agentTimeoutMs,
@@ -118,16 +143,17 @@ export function createAiClient({ fetchImpl = (...args) => globalThis.fetch(...ar
                         ...(path === '/api/tutor' && payload.platformKey ? { selectedPlatformKey: payload.platformKey } : {}),
                         ...(path === '/api/tutor' && payload.learningLevel ? { learningLevel: payload.learningLevel } : {}),
                         ...(pendingSync ? { learningSnapshotPending: true } : {}),
+                        ...(images.length ? { images } : {}),
                         ...(conversations.has(scope) ? { conversationId: conversations.get(scope) } : {}),
                     },
                 });
                 if (phaseSignal.aborted) throw phaseSignal.reason || cancelled();
-                if (account.user?.id !== ownerId) throw cancelled();
+                if (account.user?.id !== ownerId || account.sessionVersion !== sessionVersion) throw cancelled();
                 if (typeof data?.message !== 'string' || !data.message.trim()) throw new AiRequestError(
                     'Trợ lý tài khoản chưa gửi được câu trả lời. Bạn có thể thử lại.',
                     { code: 'AI_RESPONSE', stage: 'reply', api: endpoint });
                 if (typeof data.conversationId === 'string' && uuid.test(data.conversationId)) conversations.set(scope, data.conversationId);
-                onContext?.({ source: 'postgresql-account', pendingSync,
+                onContext?.({ source: 'postgresql-account', pendingSync, ...(images.length ? { vision: true } : {}),
                     savedLearning: data.contextSources?.savedLearning === true,
                     hasSnapshot: data.contextSources?.hasSnapshot === true,
                     ...(Number.isSafeInteger(data.contextSources?.snapshotRevision)
@@ -139,7 +165,7 @@ export function createAiClient({ fetchImpl = (...args) => globalThis.fetch(...ar
                 { code: 'AI_REPLY_TIMEOUT', stage: 'reply', api: endpoint }));
         } catch (error) {
             if (error?.name === 'AbortError' || error instanceof AiRequestError) throw error;
-            if (error?.code === 'SESSION_CHANGED' || account.user?.id !== ownerId) throw cancelled();
+            if (error?.code === 'SESSION_CHANGED' || account.user?.id !== ownerId || account.sessionVersion !== sessionVersion) throw cancelled();
             const status = error?.status;
             const backendCode = accountCodes.has(error?.code) ? error.code : undefined;
             const disabled = status === 503 && backendCode === 'FEATURE_DISABLED';
@@ -159,6 +185,7 @@ export function createAiClient({ fetchImpl = (...args) => globalThis.fetch(...ar
                     ? 'Nhà cung cấp AI chưa chấp nhận khóa kết nối hoặc quyền của tài khoản/model. Trong Cấu hình AI của hệ thống trong trang Tài khoản, kiểm tra đúng nhà cung cấp và quyền truy cập model: key Woku dùng với Woku; key Gemini dùng với Google Gemini.'
                     : 'Nhà cung cấp AI chưa cho phép kết nối này. Hãy báo quản trị viên kiểm tra quyền truy cập AI; câu hỏi và tiến độ của bạn vẫn được giữ.')
                 : requestLimit ? 'Ngữ cảnh bài học vượt giới hạn đã đăng ký cho mô hình. Quản trị viên mở Cấu hình AI của hệ thống trong trang Tài khoản, kiểm tra giới hạn đầu vào/context theo khả năng thật của model rồi lưu lại.'
+                : incompatibleModel && images.length ? 'Mô hình hiện tại chưa nhận ảnh. Quản trị viên kiểm tra model có đọc ảnh và bật khả năng đọc ảnh trong Cấu hình AI. Ảnh được giữ lại để thử sau.'
                 : incompatibleModel ? 'Nhà cung cấp chưa chấp nhận mô hình hoặc tính năng được yêu cầu. Quản trị viên kiểm tra đúng ID model, API key và khả năng gọi công cụ trong Cấu hình AI của hệ thống.'
                 : status === 400 ? 'Máy chủ từ chối yêu cầu AI. Kiểm tra ID model và cấu hình agent; Chi tiết lỗi có mã phản hồi để người quản trị xác định nguyên nhân.'
                 : status === 503 && backendCode === 'AI_PROVIDER_UNAVAILABLE' ? (providerAdmin
@@ -167,7 +194,7 @@ export function createAiClient({ fetchImpl = (...args) => globalThis.fetch(...ar
                 : status === 503 ? 'Trợ lý tài khoản chưa sẵn sàng. Người quản lí cần kiểm tra cấu hình AI trên máy chủ.'
                 : 'Chưa kết nối được trợ lý tài khoản. Tiến độ trên thiết bị vẫn được giữ; bạn có thể thử lại.';
             throw new AiRequestError(message, {
-                code: [401, 403].includes(status) || providerAuth ? 'AI_AUTH' : status === 429 ? 'AI_BUSY' : !status ? 'AI_NETWORK' : missingModel || incompatibleModel ? 'AI_MODEL' : status === 400 ? 'AI_REQUEST' : 'AI_UNAVAILABLE',
+                code: [401, 403].includes(status) || providerAuth ? 'AI_AUTH' : status === 429 ? 'AI_BUSY' : !status ? 'AI_NETWORK' : incompatibleModel && images.length ? 'AI_IMAGE_UNSUPPORTED' : missingModel || incompatibleModel ? 'AI_MODEL' : status === 400 ? 'AI_REQUEST' : 'AI_UNAVAILABLE',
                 backendCode, stage: providerAuth ? 'provider' : 'reply', httpStatus: status, requestId: error?.requestId,
                 retryable: !disabled && !missingModel && !providerAuth && ![400, 401, 403].includes(status), api: endpoint,
             });
@@ -228,13 +255,16 @@ export function createAiClient({ fetchImpl = (...args) => globalThis.fetch(...ar
         if (!paths.has(path)) throw new TypeError('Unknown AI reply endpoint');
         if (signal?.aborted) throw cancelled();
         if (account?.configured) {
+            const intentOwner = account.user?.id, intentVersion = account.sessionVersion;
             await account.ready();
             if (signal?.aborted) throw cancelled();
+            if (account.sessionVersion !== intentVersion || intentOwner && account.user?.id !== intentOwner) throw cancelled();
             if (!account.user?.id) throw new AiRequestError('Đăng nhập để dùng trợ lý AI và hạn mức của tài khoản.', {
                 code: 'AI_AUTH', stage: 'startup', httpStatus: 401, retryable: false,
                 api: account.baseUrl + '/v1/ai/agent/chat'
             });
-            if (!(Array.isArray(payload.images) && payload.images.length))
+            const images = managedImages(payload.images);
+            if (!images.length)
                 // An account request must not silently fall back to a public chat
                 // that cannot read its database or honor the same data scope.
                 return accountReply(path, payload, options);
@@ -245,21 +275,28 @@ export function createAiClient({ fetchImpl = (...args) => globalThis.fetch(...ar
                 policy = await withinDeadline(phaseSignal => account.request('/v1/ai/agent/status?mode=EDUCATIONAL', {
                     signal: phaseSignal, timeoutMs: Math.min(agentTimeoutMs, 20000),
                 }), Math.min(agentTimeoutMs, 20000), signal, () => new AiRequestError(
-                    'Chưa xác nhận được hạn mức cho yêu cầu có ảnh. Hãy nhập nội dung lỗi bằng chữ; ảnh chưa được gửi.',
-                    { code: 'AI_IMAGE_UNSUPPORTED', stage: 'startup', retryable: false, api: endpoint }));
+                    'Máy chủ chưa xác nhận được model đọc ảnh. Ảnh được giữ lại; hãy thử lại sau.',
+                    { code: 'AI_STARTUP_TIMEOUT', stage: 'startup', api: endpoint }));
             } catch (error) {
                 if (error?.name === 'AbortError') throw error;
                 if (account.user?.id !== ownerId || account.sessionVersion !== sessionVersion) throw cancelled();
-                throw new AiRequestError('Chưa xác nhận được hạn mức cho yêu cầu có ảnh. Hãy nhập nội dung lỗi bằng chữ; ảnh chưa được gửi.', {
-                    code: 'AI_IMAGE_UNSUPPORTED', stage: 'startup', retryable: false, api: endpoint
+                if (error instanceof AiRequestError) throw error;
+                const authentication = error?.status === 401 || error?.status === 403;
+                throw new AiRequestError(authentication ? 'Đăng nhập lại để gửi ảnh bằng tài khoản của bạn. Ảnh chưa được gửi.'
+                    : 'Chưa kết nối được máy chủ để kiểm tra model đọc ảnh. Ảnh được giữ lại; hãy thử lại sau.', {
+                    code: authentication ? 'AI_AUTH' : error?.status ? 'AI_UNAVAILABLE' : 'AI_NETWORK',
+                    stage: 'startup', httpStatus: error?.status, retryable: !authentication, api: endpoint
                 });
             }
             if (signal?.aborted || account.user?.id !== ownerId || account.sessionVersion !== sessionVersion) throw cancelled();
-            if (policy?.economyEnabled !== false || policy?.spendingEnabled !== false)
-                throw new AiRequestError('Chế độ tiết kiệm đang ưu tiên câu hỏi bằng văn bản. Hãy nhập nội dung lỗi; ảnh chưa được gửi.', {
+            if (policy?.supportsImages !== true)
+                throw new AiRequestError('Model hiện tại chưa được cấu hình đọc ảnh. Quản trị viên chọn model hỗ trợ ảnh, bật khả năng đọc ảnh rồi lưu. Ảnh chưa được gửi.', {
                     code: 'AI_IMAGE_UNSUPPORTED', backendCode: 'AI_CAPABILITY_UNSUPPORTED',
                     stage: 'startup', retryable: false, api: endpoint
                 });
+            // Attachments stay on the authenticated quota/spending path, including
+            // economy mode. Never route private images to legacy public chat.
+            return accountReply(path, payload, { ...options, images });
         }
         await start(signal, onStatus);
         onStatus?.('replying');

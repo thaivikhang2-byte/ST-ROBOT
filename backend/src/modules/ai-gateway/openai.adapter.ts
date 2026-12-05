@@ -30,7 +30,12 @@ export class OpenAiAdapter implements AiAdapter {
             encrypted_content: context.encryptedContent!,
           });
         }
-        if (message.content) input.push({ role: message.role, content: message.content });
+        if (message.role === 'user' && message.images?.length) input.push({ role: 'user', content: [
+          ...(message.content ? [{ type: 'input_text' as const, text: message.content }] : []),
+          ...message.images.map(image => ({ type: 'input_image' as const,
+            image_url: `data:${image.mimeType};base64,${image.dataBase64}`, detail: 'low' as const })),
+        ] });
+        else if (message.content) input.push({ role: message.role, content: message.content });
         for (const call of message.toolCalls ?? [])
           input.push({
             type: 'function_call',

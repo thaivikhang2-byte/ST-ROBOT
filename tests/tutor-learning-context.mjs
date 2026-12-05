@@ -239,13 +239,17 @@ for (const backendCode of [forbidden, 'AI_PROVIDER_UNAVAILABLE ' + forbidden, '_
 }
 
 const visionCalls = [], visionMetadata = [];
-const vision = createAiClient({ account: {...account, async request(path) { assert.equal(path, '/v1/ai/agent/status?mode=EDUCATIONAL'); return {economyEnabled: false, spendingEnabled: false}; }},
-  fetchImpl: async (url, options) => { visionCalls.push({url, options}); return url.endsWith('/health') ? json({ok: true}) : json({reply: 'Ảnh thấy LED.'}); } });
-await vision.requestReply('/api/tutor', {...payload, images: [{dataUrl: 'fixture-image'}]}, {onContext: info => visionMetadata.push(info)});
-assert.deepEqual(visionCalls.map(call => call.url), [AI_SERVICE_ORIGIN + '/health', AI_SERVICE_ORIGIN + '/api/tutor']);
-assert.ok(!JSON.stringify(visionCalls).includes('Authorization'));
-assert.equal(JSON.parse(visionCalls[1].options.body).educationalContext.currentLesson.journal.note, 'Bản nháp tôi vừa sửa');
-assert.equal(visionMetadata[0].source, 'browser-self-report');
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0V8AAAAASUVORK5CYII=';
+const vision = createAiClient({ account: {...account, async request(path,options) {
+  visionCalls.push({path,options});
+  return path.endsWith('status?mode=EDUCATIONAL') ? {supportsImages:true,economyEnabled:true,spendingEnabled:true}
+    : {message:'Ảnh thấy LED.',contextSources:{savedLearning:true}};
+}}, fetchImpl:async()=>{throw Error('Account images must never use public chat');} });
+await vision.requestReply('/api/tutor', {...payload, images: [{dataUrl:'data:image/png;base64,'+png}]}, {onContext: info => visionMetadata.push(info)});
+assert.deepEqual(visionCalls.map(call => call.path), ['/v1/ai/agent/status?mode=EDUCATIONAL','/v1/ai/agent/chat']);
+assert.deepEqual(visionCalls[1].options.body.images,[{mimeType:'image/png',dataBase64:png}]);
+assert.ok(!JSON.stringify(visionCalls).includes('Bản nháp tôi vừa sửa'));
+assert.equal(visionMetadata[0].source, 'postgresql-account');
 assert.equal(visionMetadata[0].vision, true);
 
 let release;

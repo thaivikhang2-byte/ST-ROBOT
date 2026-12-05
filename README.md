@@ -28,7 +28,7 @@ Các trang HTML ở thư mục gốc chuyển về `frontend/public/` và giữ 
 - Nội dung 30 bài có mục tiêu, kiến thức theo bước, ví dụ có đơn vị, lỗi thường gặp, tự kiểm tra và nguồn chính thức.
 - micro:bit nạp sẵn mã MicroPython vào editor trong khung; có thêm biến thể MakeCode JavaScript và chương trình gửi/nhận radio riêng.
 - Tìm/lọc bộ kit, thông số chi tiết, quiz ôn tập và chọn khóa từ trang đăng ký.
-- AI khách và chụp/cắt ảnh gọi dịch vụ `st-robot-1.onrender.com`; chat chữ đã đăng nhập dùng agent của backend khi đã kết nối. Agent đọc tiến độ, nhật ký, lịch sử học và đúng danh sách lab được cấp quyền; khóa bí mật giữ trên máy chủ.
+- Chat chữ và ảnh đã đăng nhập dùng agent của backend khi đã kết nối, cùng hạn mức tài khoản và chế độ tiết kiệm. Ảnh cần model được quản trị viên bật khả năng đọc ảnh; xem [cấu hình ảnh AI](docs/tutor-images.md). Agent đọc tiến độ, nhật ký, lịch sử học và đúng danh sách lab được cấp quyền; khóa bí mật giữ trên máy chủ. Bản không cấu hình backend tài khoản vẫn có dịch vụ AI riêng `st-robot-1.onrender.com`.
 - Chế độ sáng/tối và menu điện thoại.
 
 Người học khách vẫn lưu tiến độ và nhật ký trong trình duyệt. Trong chế độ nhà trường, học sinh **tự đăng ký → admin duyệt → đăng nhập để học**. Màn hình cá nhân có bài gần nhất, tiến độ năm khóa và dữ liệu đồng bộ giữa thiết bị. Admin có danh sách học sinh, duyệt yêu cầu, cấp tài khoản và xem tiến độ tổng hợp. Cấu hình AI chỉ xuất hiện khi admin chủ động mở Cài đặt; học sinh dùng agent chung, không nhập API key. Dữ liệu khách được giữ riêng; người học chủ động chọn nhập vào tài khoản. Xem [tài khoản nhà trường](docs/managed-accounts.md) và [lưu bài lab theo tài khoản](docs/lab-account-integration.md).

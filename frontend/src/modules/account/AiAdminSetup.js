@@ -48,6 +48,7 @@ export function validateAiConnection(value, actorEmail = '') {
     if (modelId && actorEmail && modelId.toLowerCase() === String(actorEmail).trim().toLowerCase())
         throw setupError('AI_SETUP_MODEL_EMAIL');
     if (value.apiKey && (!/^\S{8,4096}$/.test(value.apiKey))) throw setupError('AI_SETUP_KEY');
+    if (value.supportsImages !== undefined && typeof value.supportsImages !== 'boolean') throw setupError('AI_SETUP_VISION');
     const limits = {};
     for (const [name, , minimum, maximum] of MODEL_LIMIT_FIELDS) {
         const raw = value[name] === undefined ? AI_SETUP_DEFAULT_LIMITS[name] : value[name];
@@ -59,7 +60,8 @@ export function validateAiConnection(value, actorEmail = '') {
     if (limits.maxInputTokens + limits.maxOutputTokens > limits.contextTokens)
         throw setupError('AI_SETUP_LIMITS');
     if (modelId && limits.maxOutputTokens < 1200) throw setupError('AI_SETUP_AGENT_OUTPUT');
-    return { providerId: value.providerId, type: preset.type, baseUrl: url.href.replace(/\/$/, ''), modelId, ...limits };
+    return { providerId: value.providerId, type: preset.type, baseUrl: url.href.replace(/\/$/, ''), modelId,
+        ...(value.supportsImages !== undefined ? { supportsImages: value.supportsImages } : {}), ...limits };
 }
 
 export function aiModelLimitNotice(model) {
@@ -83,6 +85,7 @@ export function aiSetupErrorMessage(error) {
     if (error?.code === 'AI_SETUP_LIMITS') return 'Giới hạn cần là số nguyên: đầu vào 1–2.000.000, đầu ra 1–16.384, ngữ cảnh 2–2.000.000. Tổng đầu vào và đầu ra không được vượt cửa sổ ngữ cảnh; dùng mức phù hợp model thật.';
     if (error?.code === 'AI_SETUP_AGENT_OUTPUT') return 'Model dùng công cụ của agent cần giới hạn đầu ra ít nhất 1.200 token. Kiểm tra model có hỗ trợ mức này rồi sửa giới hạn trước khi lưu.';
     if (error?.code === 'AI_SETUP_KEY') return 'API key cần 8–4096 ký tự và không có khoảng trắng.';
+    if (error?.code === 'AI_SETUP_VISION') return 'Khả năng đọc ảnh cần được chọn theo hỗ trợ thực tế của model.';
     if (error?.code === 'AI_SETUP_CATALOG') return 'Backend chưa có đủ công cụ đọc dữ liệu học tập và lab. Cập nhật backend trước khi đăng ký mô hình cho agent.';
     if (error?.status === 409) return 'Cấu hình đã được sửa ở nơi khác. Tải lại trạng thái rồi thực hiện lại thao tác; các bước đã lưu vẫn được giữ.';
     if (error?.status === 401 || error?.status === 403) return 'Máy chủ từ chối thao tác. Kiểm tra phiên quản trị, HTTPS và địa chỉ nhà cung cấp được phép trên server.';
@@ -144,7 +147,7 @@ export class AiSetupClient {
                 allowedTools = AI_SETUP_TOOLS.filter(name => names.has(name));
             }
             const endpointId = previous?.endpoints?.[0]?.id || 'main';
-            const caps = ['chat', 'tools', 'model-list',
+            const caps = ['chat', 'tools', 'model-list', 'vision',
                 ...(['gemini', 'openai', 'anthropic'].includes(value.type) ? ['reasoning_context'] : [])];
             const limits = previous?.limits || { requestsPerMinute: 10, tokensPerDay: 100000, maxConcurrent: 2 };
             const endpoints = previous?.endpoints?.length
@@ -168,9 +171,10 @@ export class AiSetupClient {
             if (value.modelId) {
                 const models = await request('/models', { signal });
                 const existing = models.find(model => model.provider_id === value.providerId && model.model_id === value.modelId);
+                const supportsImages = value.supportsImages ?? (existing?.capabilities?.includes('vision') === true);
                 const body = { providerId: value.providerId, modelId: value.modelId,
                     enabled: true, isDefault: input.isDefault !== false, premium: false,
-                    capabilities: caps.filter(capability => capability !== 'model-list'), allowedTools,
+                    capabilities: caps.filter(capability => capability !== 'model-list' && (capability !== 'vision' || supportsImages)), allowedTools,
                     maxInputTokens: value.maxInputTokens, maxOutputTokens: value.maxOutputTokens, contextTokens: value.contextTokens };
                 await request(existing ? `/models/${encodeURIComponent(existing.id)}` : '/models', {
                     method: existing ? 'PATCH' : 'POST', signal, body,
@@ -263,6 +267,9 @@ export function attachAiAdminSetup(container, session = accountService) {
         const suggestions = node('datalist'); suggestions.id = `${prefix}-models`;
         const defaultLabel = node('label', undefined, 'check'), defaultModel = node('input'); defaultModel.type = 'checkbox'; defaultModel.checked = true;
         defaultLabel.append(defaultModel, node('span', 'Dùng mô hình này làm mặc định cho agent.'));
+        const visionLabel = node('label', undefined, 'check'), vision = node('input'); vision.type = 'checkbox'; vision.name = 'supportsImages';
+        visionLabel.append(vision, node('span', 'Cho phép model này đọc ảnh. Tôi đã kiểm tra nhà cung cấp hỗ trợ ảnh cho đúng ID model này.'));
+        const visionHint = node('p', 'Ảnh gửi qua tài khoản và vẫn tính trong hạn mức AI. Khả năng đọc ảnh được khai báo riêng cho từng model.', 'field-hint');
         const consentLabel = node('label', undefined, 'check'), consent = node('input'); consent.type = 'checkbox'; consent.required = true;
         consentLabel.append(consent, node('span', 'Tôi đồng ý lưu kết nối. Nếu đăng ký mô hình, tôi đã kiểm tra khả năng gọi công cụ và các giới hạn token phù hợp model thật.'));
         const save = node('button', 'Lưu kết nối / mô hình', 'btn btn--primary'); save.type = 'submit';
@@ -270,13 +277,23 @@ export function attachAiAdminSetup(container, session = accountService) {
         const refresh = node('button', 'Tải lại trạng thái', 'btn'); refresh.type = 'button';
         const toggle = node('button', 'Bật agent', 'btn'); toggle.type = 'button';
         const actions = node('div', undefined, 'ai-admin-actions'); actions.append(save, discover, refresh, toggle);
-        form.append(fields, limitsHint, suggestions, defaultLabel, consentLabel, actions);
+        form.append(fields, limitsHint, suggestions, defaultLabel, visionLabel, visionHint, consentLabel, actions);
         container.append(summary, credentialList, limitWarnings, form, status, node('p',
             'Tra model chỉ gọi API metadata khi bạn bấm. Công cụ này không tự gửi câu hỏi thử hoặc kiểm tra khoản phí; nhà cung cấp có hạn mức riêng.', 'field-hint'));
         const spendingHost = node('section'); container.append(spendingHost);
         spendingCleanup = attachAiSpendingSetup(spendingHost, session, { canConfigure: canConfigureAi });
-        let snapshot = null, busy = false, endpointPristine = true;
+        let snapshot = null, busy = false, endpointPristine = true, providerTouched = false;
         const selected = () => snapshot?.vault?.providers?.find(item => item.id === provider.value);
+        const readModelVision = () => {
+            const stored = snapshot?.models?.find(item => item.provider_id === provider.value && item.model_id === model.value.trim());
+            vision.checked = stored?.capabilities?.includes('vision') === true;
+        };
+        const showSavedModels = () => {
+            const stored = snapshot?.models?.filter(item => item.provider_id === provider.value) || [];
+            suggestions.replaceChildren(...stored.map(item => { const option = node('option'); option.value = item.model_id; return option; }));
+            if (!model.value.trim() && stored.length === 1) model.value = stored[0].model_id;
+            readModelVision();
+        };
         const renderSelectedProvider = () => {
             const stored = selected();
             const count = stored?.credentials?.filter(item => item.enabled).length || 0;
@@ -327,18 +344,25 @@ export function attachAiAdminSetup(container, session = accountService) {
             refresh.disabled = busy || !current();
         };
         const changeProvider = () => {
-            key.value = ''; model.value = ''; consent.checked = false; suggestions.replaceChildren();
+            key.value = ''; model.value = ''; consent.checked = false; vision.checked = false; suggestions.replaceChildren();
             for (const [name, input] of Object.entries(limitInputs)) input.value = String(AI_SETUP_DEFAULT_LIMITS[name]);
             endpointPristine = true;
             baseUrl.value = selected()?.endpoints?.[0]?.baseUrl || AI_SETUP_PROVIDERS[provider.value].baseUrl;
             renderSelectedProvider();
             renderCredentials();
             renderLimitWarnings();
+            showSavedModels();
             controls();
         };
         const load = async (keepStatus = false) => {
             const result = await client.load();
             if (!current()) return;
+            if (!snapshot && !providerTouched) {
+                const preferred = result.models.find(item => item.enabled && item.is_default)?.provider_id
+                    || result.vault?.defaultProviderId
+                    || (result.vault?.providers?.length === 1 ? result.vault.providers[0].id : null);
+                if (preferred && Object.hasOwn(AI_SETUP_PROVIDERS, preferred)) provider.value = preferred;
+            }
             snapshot = result; summary.replaceChildren();
             summary.append(node('p', result.settings?.gatewayEnabled ? 'Cổng AI trên server: đã cho phép.' : 'Cổng AI trên server: chưa mở; người vận hành cần bật AI_GATEWAY_ENABLED.'));
             summary.append(node('p', `Agent: ${result.settings?.enabled ? 'đã bật cờ chat' : 'đang tắt'}. Mô hình đã đăng ký: ${result.models.length}.`));
@@ -347,6 +371,7 @@ export function attachAiAdminSetup(container, session = accountService) {
             summary.append(selectedSummary); renderSelectedProvider();
             renderCredentials();
             renderLimitWarnings();
+            showSavedModels();
             if (result.quota) summary.append(node('p', `Hạn mức mặc định: ${result.quota.daily_requests ?? result.quota.dailyRequests ?? '—'} lượt/ngày; ${result.quota.daily_tokens ?? result.quota.dailyTokens ?? '—'} token/ngày.`));
             if (!keepStatus) status.textContent = result.errors.length ? aiSetupErrorMessage(result.errors[0]) : 'Đã đọc cấu hình. Chưa gọi mô hình AI.';
             controls();
@@ -358,7 +383,8 @@ export function attachAiAdminSetup(container, session = accountService) {
             catch (error) { if (current()) status.textContent = aiSetupErrorMessage(error); }
             finally { if (current()) { busy = false; controls(); } }
         };
-        provider.addEventListener('change', changeProvider);
+        provider.addEventListener('change', () => { providerTouched = true; changeProvider(); });
+        model.addEventListener('input', readModelVision);
         baseUrl.addEventListener('input', () => { endpointPristine = false; });
         refresh.addEventListener('click', () => act(() => load()));
         discover.addEventListener('click', () => act(async () => {
@@ -375,7 +401,7 @@ export function attachAiAdminSetup(container, session = accountService) {
             event.preventDefault();
             if (!consent.checked) return;
             const input = { providerId: provider.value, baseUrl: baseUrl.value, modelId: model.value,
-                apiKey: key.value, isDefault: defaultModel.checked,
+                apiKey: key.value, isDefault: defaultModel.checked, supportsImages: vision.checked,
                 ...Object.fromEntries(Object.entries(limitInputs).map(([name, input]) => [name, input.value])) };
             key.value = '';
             void act(async () => {

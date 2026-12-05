@@ -1,0 +1,18 @@
+# Opt-in Blueprint for the optional compiler only. No existing API/database
+# resource is modified by this file; connect its URL/secret on the backend.
+services:
+  - type: web
+    name: strobot-uno-compiler
+    runtime: docker
+    plan: free
+    rootDir: hardware-compiler
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    buildFilter:
+      paths:
+        - hardware-compiler/**
+        - render.yaml
+    envVars:
+      - key: HARDWARE_COMPILER_SECRET
+        generateValue: true

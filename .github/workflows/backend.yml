@@ -75,6 +75,7 @@ jobs:
           node tests/ai-spending-setup.mjs &&
           node tests/legacy-ai-spending-boundary.mjs &&
           node tests/tutor-learning-context.mjs &&
+          node tests/account-tutor-images.mjs &&
           node tests/production-start.mjs &&
           node tests/production-setup.mjs &&
           node tests/learner-sync.mjs &&
@@ -134,6 +135,7 @@ jobs:
           python3 tests/lab-file-viewer-smoke.py --base http://127.0.0.1:5519
           python3 tests/guided-learning-smoke.py --base http://127.0.0.1:5519
           python3 tests/hardware-page-smoke.py --base http://127.0.0.1:5519
+          python3 tests/account-tutor-images-smoke.py --base http://127.0.0.1:5519
           python3 tests/hardware-panel-smoke.py
       - name: Verify password upgrades, student approval and cross-device learning
         shell: bash

@@ -27,6 +27,15 @@ export function setupHttp(app: INestApplication): void {
     if (req.method === 'PUT' && /^\/[0-9a-f-]+\/chunks\/\d+$/i.test(req.path)) labFileParser(req, res, next);
     else next();
   });
+  // Inline tutor images need more than Nest's ordinary text body parser.
+  // A named wrapper preserves the small default limit on unrelated routes.
+  const visionParser = json({ limit: '1536kb' });
+  app.use(['/api/v1/ai', '/api/v1/ai-gateway'], function visionJson(req: Request, res: Response, next: NextFunction) {
+    if (req.method === 'POST' && ['/agent/chat', '/agent/chat/stream', '/chat', '/chat/stream', '/responses'].includes(req.path)) {
+      res.setHeader('Cache-Control', 'private, no-store');
+      visionParser(req, res, next);
+    } else next();
+  });
   const metrics = app.get(MetricsService);
   const settings = app.get(ConfigService);
   const logger = new AppLoggerService(settings.get('logging'));

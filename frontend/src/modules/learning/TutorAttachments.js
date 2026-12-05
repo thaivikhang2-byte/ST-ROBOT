@@ -1,7 +1,7 @@
 import { createImageCropper, decodeImageBlob } from './ImageCropper.js?v=screen-region-v2';
 
 // Drafts and source pixels stay in memory; only prepared images leave on Send.
-export const ATTACHMENT_LIMITS = Object.freeze({count:2, sourceBytes:8*1024*1024, bytes:1572864, totalBytes:3145728, edge:1600, pixels:25000000});
+export const ATTACHMENT_LIMITS = Object.freeze({count:2, sourceBytes:8*1024*1024, bytes:512*1024, totalBytes:1024*1024, edge:1600, pixels:25000000});
 export function createTutorAttachments({form,input,fileInput,captureInput,pasteButton,captureButton,previewHost,statusHost,panel,launcher,onChange=()=>{}}){
  const doc=form.ownerDocument,win=doc.defaultView;
  const cropper=createImageCropper({document:doc});
@@ -54,7 +54,7 @@ export function createTutorAttachments({form,input,fileInput,captureInput,pasteB
     if(!cropped){say('Đã hủy cắt. Ảnh trước đó được giữ nguyên.');return}
     const replacement=await normalize(cropped,{generated:true});if(!current(ticket))return;
     const next=items.map(value=>value===item?replacement:value);
-    if(!fits(next))throw Error('Tổng ảnh tối đa 3 MB. Hãy chọn ảnh nhỏ hơn.');
+    if(!fits(next))throw Error('Tổng ảnh gửi AI tối đa 1 MB. Hãy cắt gọn vùng cần hỏi.');
     items=next;render();say('Đã cắt ảnh. Xem lại rồi bấm Gửi để AI phân tích.');
    });
    controls.append(edit,remove);card.append(img,caption,controls);return card;
@@ -65,7 +65,7 @@ export function createTutorAttachments({form,input,fileInput,captureInput,pasteB
   if(files.length+items.length>ATTACHMENT_LIMITS.count)throw Error('Mỗi câu hỏi gửi tối đa 2 ảnh. Bỏ một ảnh trước khi thêm.');
   const additions=[];
   for(const file of files){const item=await normalize(file,{generated});if(!current(ticket))return;additions.push(item)}
-  if(!fits(items.concat(additions)))throw Error('Tổng ảnh tối đa 3 MB. Hãy chọn ảnh nhỏ hơn.');
+  if(!fits(items.concat(additions)))throw Error('Tổng ảnh gửi AI tối đa 1 MB. Hãy cắt gọn vùng cần hỏi.');
   if(current(ticket)){items.push(...additions);render();say('Đã chuẩn bị '+items.length+' ảnh. Xem lại rồi bấm Gửi để AI phân tích.')}
  };
  const perform=async operation=>{

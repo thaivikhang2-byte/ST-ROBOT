@@ -21,6 +21,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../shared/sdk';
+import { AI_INLINE_IMAGE_LIMITS } from './ai-images';
 
 export class ToolCallDto {
   @ApiProperty() @IsString() @Length(1, 200) id!: string;
@@ -67,10 +68,10 @@ export class AiProviderContextDto {
 export class AiInlineImageDto {
   @ApiProperty({ enum: ['image/png', 'image/jpeg', 'image/webp'] })
   @IsIn(['image/png', 'image/jpeg', 'image/webp'])
-  mimeType!: string;
-  @ApiProperty({ maxLength: 24000 })
+  mimeType!: 'image/png' | 'image/jpeg' | 'image/webp';
+  @ApiProperty({ maxLength: AI_INLINE_IMAGE_LIMITS.base64Characters })
   @IsString()
-  @Length(8, 24000)
+  @Length(8, AI_INLINE_IMAGE_LIMITS.base64Characters)
   @Matches(/^[A-Za-z0-9+/]+={0,2}$/)
   dataBase64!: string;
 }

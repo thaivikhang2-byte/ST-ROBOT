@@ -20,6 +20,7 @@ import type { ProviderLease } from './provider-leases';
 import type { AiAdapter, AiStreamEvent, AiUsage } from './ai.types';
 import { PaginatedResult } from '../../shared/sdk';
 import { MetricsService } from '../../metrics/metrics.service';
+import { AI_INLINE_IMAGE_LIMITS, supportsInlineImages, validateInlineImages } from './ai-images';
 
 @Injectable()
 export class AiGatewayService {
@@ -57,8 +58,10 @@ export class AiGatewayService {
     if (!enabled) {
       return {
         available: false,
+        supportsImages: false,
+        imageReason: 'gateway_disabled',
         code: 'gateway_disabled',
-        message: 'Trợ lý tài khoản chưa được bật trên máy chủ. AI trong bài học vẫn dùng cấu hình riêng hiện tại.',
+        message: 'Trợ lý AI chưa được bật trên máy chủ. Liên hệ quản trị viên để kiểm tra cấu hình.',
       };
     }
     const models = await this.registry.models(user);
@@ -67,13 +70,30 @@ export class AiGatewayService {
       (model) => model.capabilities.includes('chat') &&
         providers.some((provider) => provider.id === model.provider_id && provider.enabled && provider.configured),
     );
+    const supportsImages = this.configuredImageModels(models, providers).length > 0;
     return {
       available,
+      supportsImages,
+      imageReason: supportsImages ? 'configured' : 'vision_model_not_configured',
       code: available ? 'configured' : 'provider_not_configured',
       message: available
         ? 'Trợ lý tài khoản đã có cấu hình. Khả năng trả lời còn phụ thuộc kết nối và hạn mức nhà cung cấp.'
         : 'Trợ lý tài khoản chưa có mô hình và nhà cung cấp được cấu hình đầy đủ. Liên hệ người quản lí để thiết lập.',
     };
+  }
+  private configuredImageModels(models: Awaited<ReturnType<AiRegistryService['models']>>,
+    providers: Awaited<ReturnType<AiRegistryService['providers']>>) {
+    return models.flatMap(model => {
+      const provider = providers.find(row => row.id === model.provider_id && row.enabled && row.configured);
+      return model.capabilities.includes('chat') && model.capabilities.includes('vision')
+        && provider && supportsInlineImages(provider.type) ? [{ ...model, providerType: provider.type }] : [];
+    });
+  }
+  /** Current authorized registry/configuration metadata, never a provider request. */
+  async inlineImageModels(user: RequestUser) {
+    await this.enabled();
+    const [models, providers] = await Promise.all([this.registry.models(user), this.registry.providers()]);
+    return this.configuredImageModels(models, providers);
   }
   private adapter(model: AiModel & { providerType: string }): AiAdapter {
     if (model.providerType === 'openai') return this.openai;
@@ -103,8 +123,13 @@ export class AiGatewayService {
     registeredAgentTools = false,
   ): number {
     const serialized = JSON.stringify(dto);
-    if (Buffer.byteLength(serialized) > 64000)
-      throw new BadRequestException('AI request exceeds 64 KB');
+    const images = dto.messages.flatMap(message => message.images ?? []);
+    validateInlineImages(images);
+    const textRequest = images.length ? JSON.stringify({ ...dto,
+      messages: dto.messages.map(({ images: _images, ...message }) => message) }) : serialized;
+    if (Buffer.byteLength(textRequest) > 64000
+      || Buffer.byteLength(serialized) > (images.length ? AI_INLINE_IMAGE_LIMITS.requestBytes : 64000))
+      throw new BadRequestException('AI request exceeds its text or image size limit');
     if (streaming && !model.capabilities.includes('streaming'))
       throw new AiError(
         ErrorCode.AI_CAPABILITY_UNSUPPORTED,
@@ -145,15 +170,10 @@ export class AiGatewayService {
     const pending = new Set<string>();
     for (const message of dto.messages) {
       if (message.images?.length) {
-        if (message.role !== 'user' || model.providerType !== 'gemini' || !model.capabilities.includes('vision'))
-          throw new BadRequestException('Inline images require a Gemini vision model and user role');
-        for (const image of message.images) {
-          const bytes = Buffer.from(image.dataBase64, 'base64');
-          const valid = image.mimeType === 'image/png' ? bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))
-            : image.mimeType === 'image/jpeg' ? bytes.subarray(0,3).equals(Buffer.from('ffd8ff','hex'))
-            : bytes.subarray(0,4).toString() === 'RIFF' && bytes.subarray(8,12).toString() === 'WEBP';
-          if (!valid || bytes.toString('base64') !== image.dataBase64) throw new BadRequestException('Image encoding or MIME signature is invalid');
-        }
+        if (message.role !== 'user') throw new BadRequestException('Inline images require a user message');
+        if (!supportsInlineImages(model.providerType) || !model.capabilities.includes('vision'))
+          throw new AiError(ErrorCode.AI_CAPABILITY_UNSUPPORTED, 400,
+            'Mô hình đang chọn chưa được cấu hình đọc ảnh. Quản trị viên cần chọn mô hình hỗ trợ ảnh.');
       }
       if (message.providerContext?.length) {
         if (message.role !== 'assistant' || !model.capabilities.includes('reasoning_context'))
@@ -214,6 +234,7 @@ export class AiGatewayService {
           throw new BadRequestException('Tool calls require assistant role');
         if (
           !message.content.trim() &&
+          !message.images?.length &&
           !message.toolCalls?.length &&
           !message.providerContext?.length
         )
@@ -250,7 +271,8 @@ export class AiGatewayService {
       }
     }
     // UTF-8 bytes plus per-message framing provide a conservative reservation, not a reported tokenizer count.
-    const inputBound = Buffer.byteLength(serialized) + dto.messages.length * 256 + 1024;
+    const inputBound = Buffer.byteLength(textRequest) + dto.messages.length * 256 + 1024
+      + images.length * AI_INLINE_IMAGE_LIMITS.reservedTokensPerImage;
     const output = dto.maxOutputTokens ?? 1024;
     if (
       output > model.max_output_tokens ||
