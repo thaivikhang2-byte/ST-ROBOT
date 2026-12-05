@@ -94,7 +94,7 @@ jobs:
           node tests/hardware-controller.mjs
           node tests/hardware-work.mjs
           node scripts/build-uno-firmware.mjs --check
-          node --test hardware-compiler/test/unit.test.mjs
+          node --test hardware-compiler/test/*.test.mjs
       - name: Compile real Uno firmware in an isolated worker
         timeout-minutes: 8
         shell: bash
@@ -104,8 +104,10 @@ jobs:
           trap 'docker rm -f strobot-compiler-check >/dev/null 2>&1 || true' EXIT
           timeout 100s docker run --rm -i --name strobot-compiler-check \
             --network none --memory 384m --cpus 1 --pids-limit 64 \
+            --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 \
             strobot-hardware-compiler:test node --input-type=module < hardware-compiler/test/real-compile.mjs
           node tests/hardware-compiler-pipeline.mjs
+          node tests/hardware-wasm-simulation.mjs
       - name: Install browser journey dependencies
         run: |
           python3 -m pip install playwright

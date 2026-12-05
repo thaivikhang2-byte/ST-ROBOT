@@ -1,12 +1,13 @@
-// Reproduce restricted image builds without weakening the runtime sandbox.
-// Every command owns an offline, bounded container and leaves no server running.
+// Exercise the exact unprivileged deployment model: no capabilities, setuid,
+// chroot, host device creation or network. Every owned container is cleaned up.
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {promisify} from 'node:util';
 
 const exec = promisify(execFile);
-const env = {...process.env};
+const secret = 'fixture-only-portability-compiler-secret';
+const env = {...process.env, HARDWARE_COMPILER_SECRET: secret};
 for (const key of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH']) delete env[key];
 const docker = async (args, timeout = 45000) => {
   try {
@@ -17,60 +18,85 @@ const docker = async (args, timeout = 45000) => {
     return {stdout: error.stdout || '', stderr: error.stderr || '', code: error.code};
   }
 };
-const container = async (options, command, memory = '384m') => {
+const container = async script => {
   const name = 'strobot-compiler-portability-' + randomUUID().slice(0, 8);
   try {
-    return await docker(['run', '--rm', '--name', name, '--network', 'none', '--memory', memory,
-      '--cpus', '1.5', '--pids-limit', '64', ...options, 'strobot-hardware-compiler:test', ...command]);
+    return await docker(['run', '--rm', '--name', name, '--network', 'none', '--memory', '384m',
+      '--cpus', '1.5', '--pids-limit', '64', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+      '--user', '1000:1000', '-e', 'HARDWARE_COMPILER_SECRET', 'strobot-hardware-compiler:test',
+      'node', '--input-type=module', '-e', script]);
   } finally {
     await docker(['rm', '-f', name], 10000).catch(() => {});
   }
 };
 
-const build = await container(['--cap-drop', 'MKNOD', '--entrypoint', '/bin/sh'], ['-c', `
-set -eu
-if mknod /tmp/forbidden-null-probe c 1 3 2>/tmp/forbidden-null-error; then
-  echo 'Fixture must actually deny mknod' >&2
-  exit 1
-fi
-test ! -e /tmp/forbidden-null-probe
-test ! -e /sandbox/dev/null
-rm -rf /sandbox
-/bin/sh /opt/build-sandbox.sh
-test ! -e /sandbox/dev/null
-test -x /sandbox/usr/bin/arduino-builder
-echo BUILD_WITHOUT_MKNOD_OK
-`], '768m');
-assert.equal(build.code, 0, build.stderr);
-assert.match(build.stdout, /BUILD_WITHOUT_MKNOD_OK/);
-console.log('PASS compiler image preparation works with CAP_MKNOD denied and leaves runtime device provisioning to startup');
-
-const ready = await container([], ['node', '--input-type=module', '-e', `
+const compile = await container(`
 import assert from 'node:assert/strict';
-import {open,stat} from 'node:fs/promises';
-import {UnoCompiler} from '/app/compile.mjs';
-const metadata=await stat('/sandbox/dev/null');
-assert.equal(metadata.isCharacterDevice(),true);
-assert.equal(metadata.rdev,259,'Linux null device must be character device 1:3');
-const handle=await open('/sandbox/dev/null','r+');
-try {
-  assert.equal((await handle.write(Buffer.alloc(64,97))).bytesWritten,64);
-  assert.equal((await handle.read(Buffer.alloc(16),0,16,null)).bytesRead,0);
-} finally {await handle.close();}
-assert.equal((await stat('/sandbox/dev/null')).size,0);
-assert.equal(await new UnoCompiler().ready(),true);
-console.log('REAL_NULL_AND_SANDBOX_READY');
-`]);
-assert.equal(ready.code, 0, ready.stderr);
-assert.match(ready.stdout, /REAL_NULL_AND_SANDBOX_READY/);
-console.log('PASS runtime startup provisions the real character null device with discard/EOF semantics before starting the application');
-
-for (const [capability, explanation] of [['MKNOD', /CAP_MKNOD/i], ['SYS_CHROOT', /chroot/i]]) {
-  const denied = await container(['--cap-drop', capability], ['node', '-e', 'console.log("APPLICATION_COMMAND_STARTED")']);
-  assert.notEqual(denied.code, 0, `startup must fail when ${capability} is unavailable`);
-  const output = denied.stdout + denied.stderr;
-  assert.match(output, /HARDWARE_SANDBOX_UNAVAILABLE/);
-  assert.match(output, explanation);
-  assert.doesNotMatch(output, /APPLICATION_COMMAND_STARTED/, 'the server command must never start with a broken sandbox');
-  console.log(`PASS runtime fails closed before the application starts when ${capability} is denied`);
+import {spawnSync} from 'node:child_process';
+import {UnoCompiler,inspectHex} from '/app/compile.mjs';
+assert.equal(process.getuid(),1000);
+for (const [command,args] of [
+  ['/bin/mknod',['/tmp/forbidden-null-probe','c','1','3']],
+  ['/usr/sbin/chroot',['/','/bin/true']],
+]) {
+  const probe=spawnSync(command,args,{encoding:'utf8'});
+  assert.equal(probe.error,undefined);
+  assert.notEqual(probe.status,0);
+  assert.match(probe.stderr,/Operation not permitted|Permission denied/i);
 }
+const compiler=new UnoCompiler();
+assert.equal(await compiler.ready(),true);
+const result=await compiler.compile({board:'arduino-uno-r3',source:'void setup(){pinMode(13,OUTPUT);}void loop(){digitalWrite(13,HIGH);delay(500);digitalWrite(13,LOW);delay(500);}'});
+assert.ok(inspectHex(result.hex).flashBytes>500);
+assert.match(result.compiler,/WebAssembly/);
+console.log('COMPILED_WITHOUT_CAPABILITIES');
+`);
+assert.equal(compile.code, 0, compile.stderr);
+assert.match(compile.stdout, /COMPILED_WITHOUT_CAPABILITIES/);
+console.log('PASS genuine Uno compilation as UID1000 with every Linux capability dropped, no-new-privileges, denied mknod/chroot and no network');
+
+const filesystem = await container(`
+import assert from 'node:assert/strict';
+import {writeFile,rm} from 'node:fs/promises';
+import {loadWasmAssets,WASM_VENDOR} from '/app/wasm-assets.mjs';
+const path='/tmp/actual-parent-private-file';
+await writeFile(path,'PARENT_PRIVATE_VALUE');
+try {
+  const assets=await loadWasmAssets();
+  const {default:create}=await import(new URL('cc1plus.mjs',WASM_VENDOR));
+  const module=await create({noInitialRun:true,wasmBinary:assets.binaries.cc1plus,stdin:()=>null,stdout:()=>{},stderr:()=>{},print:()=>{},printErr:()=>{}});
+  const FS=module.FS;
+  assert.deepEqual(Object.keys(FS.filesystems),['MEMFS']);
+  assert.ok(FS.isChrdev(FS.stat('/dev/null').mode));
+  const stream=FS.open('/dev/null','r+');
+  try {
+    assert.equal(FS.write(stream,new Uint8Array([1,2,3]),0,3),3);
+    assert.equal(FS.read(stream,new Uint8Array(16),0,16),0);
+  } finally {FS.close(stream);}
+  for(const target of [path,'/proc/1/environ','/app/server.mjs'])assert.throws(()=>FS.readFile(target));
+  console.log('VIRTUAL_FILESYSTEM_ONLY');
+} finally {await rm(path,{force:true});}
+`);
+assert.equal(filesystem.code, 0, filesystem.stderr);
+assert.match(filesystem.stdout, /VIRTUAL_FILESYSTEM_ONLY/);
+console.log('PASS null-device semantics live entirely in MEMFS; real parent files, application source and process environment stay inaccessible');
+
+const corrupt = await container(`
+import assert from 'node:assert/strict';
+import {cp,appendFile,rm} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+const copy='/tmp/strobot-corrupt-toolchain';
+try {
+  await cp('/app',copy,{recursive:true});
+  await appendFile(copy+'/vendor/avr-wasm-v1/cc1plus.mjs',' // tampered fixture');
+  const child=spawnSync(process.execPath,[copy+'/server.mjs'],{encoding:'utf8',timeout:12000,env:{HARDWARE_COMPILER_SECRET:process.env.HARDWARE_COMPILER_SECRET,PORT:'8080'}});
+  assert.equal(child.error,undefined,'corrupt assets must reject startup promptly instead of opening an HTTP server');
+  assert.notEqual(child.status,0);
+  assert.match(child.stdout+child.stderr,/HARDWARE_COMPILER_UNAVAILABLE|toolchain failed verification|checksum mismatch/i);
+  assert.equal((child.stdout+child.stderr).includes(process.env.HARDWARE_COMPILER_SECRET),false);
+  console.log('CORRUPT_TOOLCHAIN_STARTUP_REJECTED');
+} finally {await rm(copy,{recursive:true,force:true});}
+`);
+assert.equal(corrupt.code, 0, corrupt.stderr);
+assert.match(corrupt.stdout, /CORRUPT_TOOLCHAIN_STARTUP_REJECTED/);
+console.log('PASS corrupted bundled toolchain is rejected before HTTP startup without exposing the worker credential');

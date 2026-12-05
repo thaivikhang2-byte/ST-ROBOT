@@ -40,7 +40,7 @@ Uno báo hoàn tất sau khi đọc lại và đối chiếu toàn bộ trang fl
 
 Đây là bước quản trị triển khai một lần, dùng chung cho mọi tài khoản. Luồng mặc định của người học là **dán mã → Chuẩn bị chương trình → Kết nối USB → Nạp vào bo**; tệp HEX được truyền giữa web và máy chủ, không cần người học tải về hay mở tệp riêng. Tải/mở HEX vẫn là lựa chọn bổ sung.
 
-Backend chính không chạy trình biên dịch. Cần triển khai thư mục [`hardware-compiler`](../hardware-compiler/README.md) thành một Docker Web Service riêng. Bộ biên dịch dùng cấu hình Arduino Uno ATmega328P, 16 MHz, xử lý prototype và các thư viện chuẩn EEPROM, Wire, SPI, SoftwareSerial. Thư viện ngoài cần được bổ sung có kiểm soát; giao diện sẽ báo rõ khi thư viện chưa hỗ trợ. Mã định danh nội bộ `arduino-uno-r3` được giữ để tương thích với các bản mã và dữ liệu đã lưu; nó không yêu cầu bo phải có chữ R3.
+Backend chính không chạy trình biên dịch. Cần triển khai thư mục [`hardware-compiler`](../hardware-compiler/README.md) thành một Docker Web Service riêng. Bộ biên dịch WebAssembly dùng GCC 7.3.0 và Arduino AVR core 1.8.8 cho Uno ATmega328P, 16 MHz; hỗ trợ EEPROM, Wire, SPI và SoftwareSerial. Hàm thông thường được bổ sung khai báo trước; C++ phức tạp có thể cần tự viết prototype. Thư viện ngoài cần được bổ sung có kiểm soát; giao diện sẽ báo rõ khi thư viện chưa hỗ trợ. Mã định danh nội bộ `arduino-uno-r3` được giữ để tương thích với các bản mã và dữ liệu đã lưu; nó không yêu cầu bo phải có chữ R3.
 
 Trên Render:
 
@@ -49,7 +49,7 @@ Có thể dùng [Deploy to Render](https://render.com/deploy?repo=https://github
 1. Tạo **New → Web Service**, chọn cùng repository/nhánh đang triển khai ST-Robot. Chọn **Docker**.
 2. Đặt **Root Directory** là `hardware-compiler`, **Dockerfile Path** là `./Dockerfile`, Docker build context là thư mục gốc của dịch vụ. Không dùng build/start command của backend NestJS.
 3. Thêm biến riêng `HARDWARE_COMPILER_SECRET`: một chuỗi ngẫu nhiên ít nhất 32 ký tự. Không đặt giá trị này trong Git, cấu hình frontend hoặc ảnh chụp gửi công khai. Health Check Path là `/health`.
-4. Cấp ít nhất 384 MiB RAM; 512 MiB có thêm dư địa. Bước build không tạo device node để tương thích với builder hạn chế quyền. Khi khởi động, dịch vụ tạo thiết bị null thật và kiểm tra `chroot`, UID/GID cùng toolchain trước khi mở HTTP. Runtime cần `MKNOD`, `SYS_CHROOT` và quyền chuyển UID/GID. Nếu bị chặn, log báo `HARDWARE_SANDBOX_UNAVAILABLE`; không bỏ lớp cách ly hoặc thay thiết bị null bằng tệp thường. Máy miễn phí có thể ngủ, làm lần biên dịch đầu chậm.
+4. Cấp ít nhất 384 MiB RAM; 512 MiB có thêm dư địa. Dịch vụ mới chạy bằng WebAssembly với filesystem ảo riêng cho từng bước, không cần `mknod`, `chroot`, chuyển UID hoặc quyền Linux đặc biệt. Image chạy bằng tài khoản không phải root; khi khởi động, nó kiểm tra checksum và biên dịch một chương trình Uno nhỏ trước khi mở HTTP. Máy miễn phí có thể ngủ, làm lần biên dịch đầu chậm.
 5. Sau khi worker triển khai thành công và `/health` trả `status: ok`, thêm vào **Environment** của backend hiện có:
 
    ```text
@@ -60,7 +60,7 @@ Có thể dùng [Deploy to Render](https://render.com/deploy?repo=https://github
 
 6. Triển khai backend và frontend cùng bản mã mới. Đăng nhập bằng học sinh đã được duyệt, sửa một dòng mã mẫu rồi bấm **Chuẩn bị chương trình**. Tệp HEX phải được tạo từ bản mã vừa sửa. Thử thêm một lỗi cú pháp để kiểm tra thông báo dòng lỗi.
 
-GET `/api/v1/hardware/status` chỉ đọc cấu hình sau xác thực, không đánh thức worker. POST `/api/v1/hardware/compile` kiểm tra tài khoản, giới hạn tần suất, rồi gọi worker bằng khóa riêng. Worker chỉ biên dịch một yêu cầu mỗi lượt, giới hạn thời gian/tài nguyên và xóa thư mục tạm. Khóa AI, dữ liệu học sinh và thông tin đăng nhập không được chuyển vào tiến trình biên dịch.
+GET `/api/v1/hardware/status` chỉ đọc cấu hình sau xác thực, không đánh thức worker. POST `/api/v1/hardware/compile` kiểm tra tài khoản, giới hạn tần suất, rồi gọi worker bằng khóa riêng. Worker chỉ biên dịch một yêu cầu mỗi lượt, giới hạn thời gian/tài nguyên và hủy môi trường ảo sau từng bước; mã không được ghi thành dự án trên đĩa máy chủ. Khóa AI, dữ liệu học sinh và thông tin đăng nhập không được chuyển vào tiến trình biên dịch.
 
 Khi người học bấm **Chuẩn bị chương trình**, backend chờ worker Free khởi động tối đa 65 giây bằng GET `/health`, rồi mới gửi mã để biên dịch. Probe không chứa mã hoặc khóa kết nối. Chỉ gửi một POST biên dịch, không tự gửi lại khi phản hồi không rõ ràng. Tổng thời hạn backend là 90 giây; frontend chờ tối đa 105 giây, có thể hủy. Không ping giữ máy chủ thức khi không dùng. Một dịch vụ chưa được tạo hoặc thiếu cấu hình vẫn cần quản trị viên thiết lập; việc tăng thời gian chờ không thay thế bước đó.
 
@@ -70,6 +70,6 @@ Chưa cấu hình worker thì micro:bit, 16 mã Arduino mẫu nguyên bản và 
 
 ## Kiểm tra trước buổi thi
 
-Các kiểm thử trong repository kiểm tra biên dịch AVR thật trong container, HEX/runtime, giao thức USB với thiết bị mô phỏng, thao tác trên trình duyệt và dữ liệu tài khoản. Chúng không thay thế thử nghiệm với bo vật lý. Cắm từng bo thực tế để kiểm tra quyền USB, driver, cáp, bootloader, nút reset nếu cần và hành vi mạch; thử rút cáp giữa lượt nạp rồi nạp lại. Giữ bản HEX đã kiểm tra làm phương án dự phòng.
+Các kiểm thử trong repository kiểm tra biên dịch AVR thật bằng WebAssembly trong container không có quyền đặc biệt, HEX/runtime, giao thức USB với thiết bị mô phỏng, thao tác trên trình duyệt và dữ liệu tài khoản. Chúng không thay thế thử nghiệm với bo vật lý. Cắm từng bo thực tế để kiểm tra quyền USB, driver, cáp, bootloader, nút reset nếu cần và hành vi mạch; thử rút cáp giữa lượt nạp rồi nạp lại. Giữ bản HEX đã kiểm tra làm phương án dự phòng.
 
 Nguồn, phiên bản và giấy phép của runtime/thư viện được lưu tại `frontend/src/vendor/hardware/microbit` và `frontend/src/vendor/hardware/uno`. Không có mã firmware tải từ dịch vụ AI.

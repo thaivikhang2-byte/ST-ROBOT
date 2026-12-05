@@ -1,11 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
-import { mkdir, readFile, readdir, rm, writeFile, chown, stat, lstat } from 'node:fs/promises';
-import path from 'node:path';
+import { createHash } from 'node:crypto';
+import {verifyWasmAssets} from './wasm-assets.mjs';
+import {compileWasmSketch} from './wasm-driver.mjs';
 
 export const SOURCE_LIMIT = 32768;
 export const BOARD = 'arduino-uno-r3';
-export const COMPILER = 'avr-gcc-5.4.0 / ArduinoCore-avr-1.8.7 / arduino-builder-1.3.25';
+export const COMPILER = 'avr-gcc-7.3.0 WebAssembly / ArduinoCore-avr-1.8.8';
 const headers = new Set(['Arduino.h', 'EEPROM.h', 'Wire.h', 'SPI.h', 'SoftwareSerial.h',
   'math.h', 'stdint.h', 'stdbool.h', 'stdlib.h', 'string.h', 'ctype.h', 'limits.h',
   'avr/io.h', 'avr/pgmspace.h', 'avr/interrupt.h', 'util/delay.h']);
@@ -80,76 +79,32 @@ export function inspectHex(hex) {
   return { flashBytes: highest + 1, addressedBytes: addressed };
 }
 
-function run(command, args, { signal, timeoutMs, env }) {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(new CompileError('HARDWARE_COMPILE_ABORTED', 'Yêu cầu biên dịch đã hủy.', 499));
-    const child = spawn(command, args, { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    let output = '', timedOut = false, done = false;
-    const kill = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch {} };
-    const abort = () => kill();
-    signal?.addEventListener('abort', abort, { once: true });
-    const timer = setTimeout(() => { timedOut = true; kill(); }, timeoutMs);
-    const append = chunk => { if (output.length < 65536) output += chunk.toString().slice(0, 65536 - output.length); };
-    child.stdout.on('data', append); child.stderr.on('data', append);
-    const settle = (error, result) => {
-      if (done) return; done = true; clearTimeout(timer); signal?.removeEventListener('abort', abort);
-      if (error) reject(error); else resolve(result);
-    };
-    child.once('error', () => settle(new CompileError('HARDWARE_COMPILER_UNAVAILABLE', 'Máy chủ biên dịch chưa sẵn sàng.', 503)));
-    child.once('close', code => {
-      if (signal?.aborted) return settle(new CompileError('HARDWARE_COMPILE_ABORTED', 'Yêu cầu biên dịch đã hủy.', 499));
-      if (timedOut) return settle(new CompileError('HARDWARE_COMPILE_TIMEOUT', 'Biên dịch quá thời gian cho phép; hãy rút gọn mã và thử lại.', 422));
-      settle(null, { code, output });
-    });
-  });
-}
-
 export class UnoCompiler {
-  constructor({ sandboxRoot = '/sandbox', timeoutMs = 20000, runner = run } = {}) {
-    Object.assign(this, { sandboxRoot, timeoutMs, runner }); this.active = false;
-  }
-  async ready() {
-    try {
-      const [builder, device] = await Promise.all([
-        stat(path.join(this.sandboxRoot, 'usr/bin/arduino-builder')),
-        lstat(path.join(this.sandboxRoot, 'dev/null')),
-      ]);
-      // Linux device major=1, minor=3. Reject missing, linked or fake null files.
-      return builder.isFile() && device.isCharacterDevice() && device.rdev === 0x103;
-    } catch { return false; }
-  }
-  async cleanup() {
-    const directory = path.join(this.sandboxRoot, 'tmp'); await mkdir(directory, { recursive: true, mode: 0o755 });
-    for (const name of await readdir(directory)) if (/^job-[a-f0-9-]+$/.test(name)) await rm(path.join(directory, name), { recursive: true, force: true });
-  }
-  async compile({ source, board }, { signal } = {}) {
+  constructor({timeoutMs = 20000} = {}) { this.timeoutMs = timeoutMs; this.active = false; }
+  async ready() { try { await verifyWasmAssets(); return true; } catch { return false; } }
+  async cleanup() { /* Every tool worker has a private virtual filesystem and is discarded. */ }
+  async compile({source, board}, {signal} = {}) {
     const sourceHash = validateSource(source, board);
     if (this.active) throw new CompileError('HARDWARE_COMPILER_BUSY', 'Máy chủ đang biên dịch bài khác. Hãy thử lại sau ít giây.', 503);
+    if (signal?.aborted) throw new CompileError('HARDWARE_COMPILE_ABORTED', 'Yêu cầu biên dịch đã hủy.', 499);
     this.active = true;
-    const job = 'job-' + randomUUID(), directory = path.join(this.sandboxRoot, 'tmp', job);
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), this.timeoutMs);
+    const combined = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
     try {
-      for (const part of ['', '/sketch', '/build']) { await mkdir(directory + part, { mode: 0o700 }); await chown(directory + part, 65534, 65534); }
-      const file = path.join(directory, 'sketch/sketch.ino'); await writeFile(file, source, { mode: 0o600 }); await chown(file, 65534, 65534);
-      const inside = '/tmp/' + job;
-      const env = { PATH: '/usr/sbin:/usr/bin:/bin', LANG: 'C.UTF-8', GOMAXPROCS: '2', GOMEMLIMIT: '96MiB' };
-      const args = ['--as=2147483648', '--cpu=16', '--fsize=16777216', '--nproc=32', '--', '/usr/sbin/chroot', '--userspec=65534:65534', this.sandboxRoot,
-        '/usr/bin/env', '-i', 'PATH=/usr/bin:/bin', 'LANG=C.UTF-8', 'HOME=' + inside, 'TMPDIR=' + inside, 'GOMAXPROCS=2', 'GOMEMLIMIT=96MiB',
-        '/usr/bin/arduino-builder', '-compile', '-logger=human', '-warnings=default', '-hardware', '/usr/share/arduino/hardware', '-tools', '/usr/share/arduino-builder',
-        '-fqbn', 'arduino:avr:uno', '-build-path', inside + '/build', '-prefs=compiler.path=/opt/limits/',
-        '-prefs=runtime.tools.avr-gcc.path=/usr', '-prefs=runtime.tools.ctags.path=/usr',
-        '-prefs=tools.ctags.path=/usr/bin', '-prefs=tools.ctags.cmd.path=/usr/bin/arduino-ctags',
-        '-prefs=tools.ctags.pattern="{cmd.path}" -u --language-force=c++ -f - --c++-kinds=svpf --fields=KSTtzns --line-directives "{source_file}"',
-        '-prefs=compiler.c.extra_flags=-DDECIMAL_DIG=9', '-prefs=compiler.cpp.extra_flags=-DDECIMAL_DIG=9',
-        inside + '/sketch/sketch.ino'];
-      const result = await this.runner('/usr/bin/prlimit', args, { signal, timeoutMs: this.timeoutMs, env });
-      const diagnostics = diagnosticsFrom(result.output);
-      if (result.code !== 0) throw new CompileError('HARDWARE_COMPILE_FAILED', 'Biên dịch chưa thành công. Kiểm tra các dòng lỗi trong mã.', 422, diagnostics);
-      const hex = await readFile(path.join(directory, 'build/sketch.ino.hex'), 'utf8');
-      const inspected = inspectHex(hex);
-      return { board: BOARD, hex, sourceHash, diagnostics, ...inspected, compiler: COMPILER };
+      const result = await compileWasmSketch(source, combined);
+      const diagnostics = diagnosticsFrom(result.logs);
+      if (result.code) {
+        if (!diagnostics.length && result.logs.trim()) diagnostics.push({severity: 'error', message: result.logs.trim()
+          .replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\/(?:tmp|opt|usr|sandbox)\/[^\s:'"]+/g, '[compiler]').slice(-500)});
+        throw new CompileError('HARDWARE_COMPILE_FAILED', 'Biên dịch chưa thành công. Kiểm tra các dòng lỗi trong mã.', 422, diagnostics);
+      }
+      return {board: BOARD, hex: result.hex, sourceHash, diagnostics, ...inspectHex(result.hex), compiler: COMPILER};
     } catch (error) {
+      if (signal?.aborted) throw new CompileError('HARDWARE_COMPILE_ABORTED', 'Yêu cầu biên dịch đã hủy.', 499);
+      if (deadline.signal.aborted) throw new CompileError('HARDWARE_COMPILE_TIMEOUT', 'Biên dịch quá thời gian cho phép; hãy rút gọn mã và thử lại.', 422);
       if (error instanceof CompileError) throw error;
-      throw new CompileError('HARDWARE_COMPILER_FAILED', 'Chưa tạo được firmware hợp lệ. Hãy thử lại hoặc kiểm tra cấu hình máy chủ.', 503);
-    } finally { await rm(directory, { recursive: true, force: true }); this.active = false; }
+      throw new CompileError('HARDWARE_COMPILER_FAILED', 'Bộ biên dịch WebAssembly chưa tạo được firmware hợp lệ. Vui lòng thử lại.', 503);
+    } finally { clearTimeout(timer); this.active = false; }
   }
 }

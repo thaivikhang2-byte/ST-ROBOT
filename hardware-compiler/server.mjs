@@ -15,7 +15,7 @@ export function createCompilerServer({ secret, compiler = new UnoCompiler() } = 
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const send = (status, value) => { if (!res.destroyed) { res.writeHead(status); res.end(JSON.stringify(value)); } };
     if (req.method === 'GET' && req.url === '/health') {
-      const ready = await compiler.ready(); return send(ready ? 200 : 503, { status: ready ? 'ok' : 'unavailable', board: BOARD, compiler: COMPILER, sourceLimitBytes: SOURCE_LIMIT });
+      const ready = await compiler.ready(); return send(ready ? 200 : 503, { status: ready ? 'ok' : 'unavailable', board: BOARD, compiler: COMPILER, sandbox: 'webassembly-memfs', sourceLimitBytes: SOURCE_LIMIT });
     }
     if (req.method !== 'POST' || req.url !== '/compile') return send(404, { code: 'NOT_FOUND', message: 'Không có đường dẫn này.' });
     if (!authorized(req.headers.authorization, secret)) return send(401, { code: 'HARDWARE_COMPILER_AUTH', message: 'Máy chủ biên dịch yêu cầu xác thực.' });
@@ -47,6 +47,9 @@ export function createCompilerServer({ secret, compiler = new UnoCompiler() } = 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const compiler = new UnoCompiler(); await compiler.cleanup();
   const server = createCompilerServer({ secret: process.env.HARDWARE_COMPILER_SECRET, compiler });
+  if (!await compiler.ready()) throw Error('HARDWARE_COMPILER_UNAVAILABLE: bundled WebAssembly toolchain failed verification');
+  // Start HTTP only after an actual isolated compilation succeeds on this host.
+  await compiler.compile({board: BOARD, source: 'void setup(){pinMode(13,OUTPUT);}\nvoid loop(){digitalWrite(13,HIGH);}\n'});
   server.requestTimeout = 30000; server.headersTimeout = 10000; server.keepAliveTimeout = 5000;
   server.listen(Number(process.env.PORT || 8080), '0.0.0.0');
 }

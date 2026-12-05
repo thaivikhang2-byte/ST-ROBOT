@@ -28,6 +28,7 @@ let actorChecks = 0, deviceRequests = 0;
 const end = setTimeout(() => { console.error('Compiler pipeline timed out'); void docker('rm', '-f', name).finally(() => process.exit(1)); }, 100000);
 try {
   await docker('run', '--detach', '--rm', '--name', name, '--memory', '384m', '--cpus', '1.5', '--pids-limit', '128',
+    '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', '1000:1000',
     '-p', '127.0.0.1::8080', '-e', 'HARDWARE_COMPILER_SECRET', 'strobot-hardware-compiler:test');
   const {stdout} = await docker('port', name, '8080/tcp');
   const address = stdout.trim(); assert.match(address, /^127\.0\.0\.1:\d+$/);
@@ -35,7 +36,7 @@ try {
   for (let attempt = 0; ; attempt++) {
     try { const response = await fetch(baseUrl + '/health', {signal: AbortSignal.timeout(1000)}); const body = await response.json(); if (response.ok && body.status === 'ok') break; }
     catch { /* Allow the owned worker process to bind. */ }
-    assert.ok(attempt < 40, 'owned compiler must become ready'); await new Promise(resolve => setTimeout(resolve, 100));
+    assert.ok(attempt < 120, 'owned WebAssembly compiler must become ready'); await new Promise(resolve => setTimeout(resolve, 100));
   }
   const config = new ConfigService({NODE_ENV: 'test', HARDWARE_COMPILER_ALLOW_LOCAL_HTTP: true,
     HARDWARE_COMPILER_URL: baseUrl, HARDWARE_COMPILER_SECRET: workerSecret});
