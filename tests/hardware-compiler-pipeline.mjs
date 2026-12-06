@@ -22,10 +22,12 @@ for (const key of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS', 'DOCKER_TLS_VE
 const docker = (...args) => run('docker', ['--host=unix:///var/run/docker.sock', ...args], {env, timeout: 15000, maxBuffer: 1024 * 1024});
 const transport = new HardwareCompilerTransport();
 const source = await readFile(new URL('./fixtures/uno-distance.ino', import.meta.url), 'utf8');
+const ledEffectsSource = await readFile(new URL('./fixtures/uno-led-effects.ino', import.meta.url), 'utf8');
+const slow = process.argv.includes('--slow');
 const actor = {id: 'pipeline-learner', sessionId: 'pipeline-session'};
 const requests = [], assetRequests = [];
 let actorChecks = 0, deviceRequests = 0;
-const end = setTimeout(() => { console.error('Compiler pipeline timed out'); void docker('rm', '-f', name).finally(() => process.exit(1)); }, 100000);
+const end = setTimeout(() => { console.error('Compiler pipeline timed out'); void docker('rm', '-f', name).finally(() => process.exit(1)); }, slow ? 90000 : 100000);
 try {
   await docker('run', '--detach', '--rm', '--name', name, '--memory', '384m', '--cpus', '1.5', '--pids-limit', '128',
     '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', '1000:1000',
@@ -38,36 +40,62 @@ try {
     catch { /* Allow the owned worker process to bind. */ }
     assert.ok(attempt < 120, 'owned WebAssembly compiler must become ready'); await new Promise(resolve => setTimeout(resolve, 100));
   }
+  // Keep cold startup separate from the deliberate slow-compilation regression.
+  // The actual frontend readiness API is still exercised after throttling.
+  if (slow) await docker('update', '--cpus', '0.1', name);
   const config = new ConfigService({NODE_ENV: 'test', HARDWARE_COMPILER_ALLOW_LOCAL_HTTP: true,
     HARDWARE_COMPILER_URL: baseUrl, HARDWARE_COMPILER_SECRET: workerSecret});
   const service = new HardwareService(config,
     {$transaction: async callback => callback({})},
     {actor: async (_tx, actual, permission) => { assert.equal(actual, actor); assert.equal(permission, 'learning:read'); actorChecks++; return actor; }},
     {getClient: () => ({eval: async () => 1})}, transport);
-  const account = {request: async (path, options) => {
+  const account = {user: {id: actor.id}, sessionVersion: 1, request: async (path, options) => {
     requests.push({path, options});
-    assert.equal(path, '/v1/hardware/compile');
+    if (path === '/v1/hardware/prepare') {
+      assert.equal(options.method, 'POST');
+      assert.equal(Object.hasOwn(options, 'body'), false, 'readiness must not contain private source');
+      return service.prepare(actor, options.signal);
+    }
+    assert.equal(path, '/v1/hardware/compile', 'only fixed authenticated hardware routes are permitted');
     return service.compile(actor, options.body, options.signal);
   }};
   const controller = createHardwareController({account, secureContext: true,
     navigatorObject: {serial: {requestPort: () => { deviceRequests++; throw Error('No physical USB allowed in pipeline fixture'); }}},
     fetchImpl: async url => { assetRequests.push(String(url)); assert.ok(String(url).endsWith('/manifest.json'));
       return new Response(JSON.stringify({version: 1, board: 'arduino-uno-r3', entries: {}})); }});
-  const firmware = await controller.compile({board: 'arduino-uno-r3', source});
-  assert.equal(firmware.origin, 'source');
-  assert.equal(firmware.sourceHash, createHash('sha256').update(source).digest('hex'));
-  assert.ok(parseUnoHex(firmware.hex).byteLength > 1000);
-  const changed = await controller.compile({board: 'arduino-uno-r3', source: source.replace('delay(300)', 'delay(750)')});
-  assert.notEqual(changed.sourceHash, firmware.sourceHash);
-  assert.notEqual(changed.hex, firmware.hex, 'edited code must produce newly compiled firmware');
-  await assert.rejects(controller.compile({board: 'arduino-uno-r3', source: source.replace('Serial.begin(9600);', 'Serial.NOT_A_FUNCTION(9600);')}),
-    error => error.code === 'HARDWARE_COMPILE_FAILED');
-  config.set('HARDWARE_COMPILER_SECRET', 'invalid-fixture-secret-not-a-real-credential');
-  await assert.rejects(controller.compile({board: 'arduino-uno-r3', source}), error => error.code === 'HARDWARE_COMPILER_AUTH_FAILED');
+  if (!slow) {
+    const firmware = await controller.compile({board: 'arduino-uno-r3', source});
+    assert.equal(firmware.origin, 'source');
+    assert.equal(firmware.sourceHash, createHash('sha256').update(source).digest('hex'));
+    assert.ok(parseUnoHex(firmware.hex).byteLength > 1000);
+    const changed = await controller.compile({board: 'arduino-uno-r3', source: source.replace('delay(300)', 'delay(750)')});
+    assert.notEqual(changed.sourceHash, firmware.sourceHash);
+    assert.notEqual(changed.hex, firmware.hex, 'edited code must produce newly compiled firmware');
+  }
+  const ledEffectsStarted = performance.now();
+  const ledEffects = await controller.compile({board: 'arduino-uno-r3', source: ledEffectsSource});
+  const ledEffectsElapsedMs = Math.round(performance.now() - ledEffectsStarted);
+  assert.equal(ledEffects.origin, 'source');
+  assert.equal(ledEffects.sourceHash, createHash('sha256').update(ledEffectsSource).digest('hex'));
+  assert.ok(parseUnoHex(ledEffects.hex).byteLength > 1500, 'the complete five-effect program must produce real Uno firmware');
+  if (!slow) {
+    await assert.rejects(controller.compile({board: 'arduino-uno-r3', source: source.replace('Serial.begin(9600);', 'Serial.NOT_A_FUNCTION(9600);')}),
+      error => error.code === 'HARDWARE_COMPILE_FAILED');
+    config.set('HARDWARE_COMPILER_SECRET', 'invalid-fixture-secret-not-a-real-credential');
+    await assert.rejects(controller.compile({board: 'arduino-uno-r3', source}), error => error.code === 'HARDWARE_COMPILER_AUTH_FAILED');
+  }
   assert.equal(deviceRequests, 0);
-  assert.equal(requests.length, 4); assert.ok(actorChecks >= 6);
+  assert.equal(requests.length, slow ? 2 : 10); assert.ok(actorChecks >= (slow ? 3 : 8));
+  for (let index = 0; index < requests.length; index += 2) {
+    assert.equal(requests[index].path, '/v1/hardware/prepare');
+    assert.equal(requests[index + 1].path, '/v1/hardware/compile');
+  }
   assert.equal(assetRequests.length, 1, 'only metadata manifest is fetched; no HEX download/import workaround');
-  console.log('PASS real Arduino pipeline: pasted HC-SR04/9600 code and edited source compile through the account gateway into validated Uno firmware; syntax/auth errors stay explicit; no HEX import/download or USB selection');
+  console.log(slow
+    ? 'PASS slow Arduino pipeline: source-free readiness then the full five-effect LED program compiles at0.1CPU through the account gateway into exact-source Uno firmware within the bounded request; no HEX import or USB selection'
+    : 'PASS real Arduino pipeline: source-free readiness precedes HC-SR04/9600, edited source and complete five-effect LED compilation; exact-source Uno firmware and explicit syntax/auth failures; no HEX import/download or USB selection');
+  console.log(JSON.stringify({mode: slow ? 'slow-0.1cpu' : 'standard', ledEffectsElapsedMs,
+    ledEffectsFirmwareBytes: parseUnoHex(ledEffects.hex).byteLength}));
 } finally {
   clearTimeout(end);
   await docker('rm', '-f', name).catch(() => {});

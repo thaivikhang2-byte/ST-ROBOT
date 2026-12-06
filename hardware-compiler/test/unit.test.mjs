@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import http from 'node:http';
 import { createHash } from 'node:crypto';
-import { validateSource, diagnosticsFrom, inspectHex, CompileError } from '../compile.mjs';
+import { validateSource, diagnosticsFrom, inspectHex } from '../compile.mjs';
 import { createCompilerServer } from '../server.mjs';
 
 const sketch = 'void setup(){pinMode(13,OUTPUT);}\nvoid loop(){digitalWrite(13,HIGH);delay(500);}\n';
@@ -24,16 +24,17 @@ test('validates exact source hashing, Uno-only target, byte bounds and supported
     assert.throws(() => validateSource(source, 'arduino-uno-r3'), error => error.code === 'HARDWARE_SOURCE_INVALID');
 });
 
-test('rejects filesystem includes, macro indirection, alternate include forms and inline assembler', () => {
+test('lets the actual C++ compiler handle macros, conditional headers, pragmas and AVR assembly', () => {
   for (const source of [
-    '#include "/etc/passwd"', '#include "../../app/secret"', '#include <../passwd>',
-    '#define H "/etc/passwd"\n#include H', '#include_next <Arduino.h>',
-    '#inc\\\nlude "/etc/passwd"', '#include /* comment */ "/etc/passwd"',
-    '#pragma GCC dependency "/etc/passwd"', 'asm(".incbin \\"/proc/self/environ\\"");',
-    '#define CONCAT(a,b) a ## b', '#if __has_include("/etc/passwd")\n#endif',
-    '??=include "/etc/passwd"',
-    '%:include "/etc/passwd"', '%:include_next <Arduino.h>', '#define CONCAT(a,b) a %:%: b',
-  ]) assert.throws(() => validateSource(source, 'arduino-uno-r3'), CompileError, source);
+    '#include <Servo.h>\n' + sketch, '#include <stdio.h>\n' + sketch,
+    '#include <util/atomic.h>\n' + sketch,
+    '#define JOIN(a,b) a ## b\n' + sketch,
+    '#define H <Arduino.h>\n#include H\n' + sketch,
+    '#if __has_include(<Wire.h>)\n#include <Wire.h>\n#endif\n' + sketch,
+    '#pragma once\n' + sketch,
+    'void setup(){asm volatile("nop");}\nvoid loop(){}\n',
+    'const char* message=R"msg(asm \"/proc/1/environ\" ## )msg";\n' + sketch,
+  ]) assert.doesNotThrow(() => validateSource(source, 'arduino-uno-r3'));
 });
 
 test('accepts only complete, checksummed application HEX without bootloader writes or overlap', () => {

@@ -29,7 +29,7 @@ await assert.rejects(compiler.compile({board:'arduino-uno-r3',source:oversizedRa
 await assert.rejects(compiler.compile({ board: 'arduino-uno-r3', source: 'void setup(){ broken error }\nvoid loop(){}' }), error =>
   error.code === 'HARDWARE_COMPILE_FAILED' && error.diagnostics.some(item => item.line === 1));
 for (const source of ['#include "/app/private-fixture.txt"', 'asm(".incbin \\"/proc/self/environ\\"");'])
-  await assert.rejects(compiler.compile({ board: 'arduino-uno-r3', source }), error => error.code === 'HARDWARE_LIBRARY_UNSUPPORTED' || error.code === 'HARDWARE_SOURCE_INVALID');
+  await assert.rejects(compiler.compile({ board: 'arduino-uno-r3', source }), error => error.code === 'HARDWARE_LIBRARY_UNSUPPORTED' || error.code === 'HARDWARE_COMPILE_FAILED');
 // Bypass source validation deliberately: WebAssembly's filesystem itself must
 // deny the actual parent file and process environment, even to valid C++ input.
 const privatePath = '/tmp/strobot-parent-private-fixture.txt';

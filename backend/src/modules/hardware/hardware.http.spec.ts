@@ -9,6 +9,8 @@ import { GlobalExceptionFilter } from '../../shared/sdk/errors/filters/global-ex
 import { HardwareController } from './hardware.controller';
 import { HardwareException } from './hardware.errors';
 import { HardwareService } from './hardware.service';
+import {EventEmitter} from 'node:events';
+import type {Response} from 'express';
 
 @Injectable()
 class HardwareFixtureSession implements CanActivate {
@@ -21,7 +23,7 @@ class HardwareFixtureSession implements CanActivate {
 
 describe('Hardware API identity, DTO and public error envelopes', () => {
   let app: INestApplication, base: string;
-  const hardware = {status: jest.fn(), compile: jest.fn()};
+  const hardware = {status: jest.fn(), prepare: jest.fn(), compile: jest.fn()};
   const headers = {'Content-Type': 'application/json', Authorization: 'Bearer fixture-student'};
   beforeAll(async () => {
     const module = await Test.createTestingModule({controllers: [HardwareController], providers: [
@@ -38,10 +40,12 @@ describe('Hardware API identity, DTO and public error envelopes', () => {
   beforeEach(() => {
     Object.values(hardware).forEach(mock => mock.mockReset());
     hardware.status.mockResolvedValue({compiler: {configured: false, verification: 'not-probed'}});
+    hardware.prepare.mockResolvedValue({ready: true});
     hardware.compile.mockResolvedValue({compiled: true});
   });
   it('requires a session for metadata and compilation and never accepts owner or worker URL injection', async () => {
     expect((await fetch(base + '/status')).status).toBe(401);
+    expect((await fetch(base + '/prepare', {method: 'POST'})).status).toBe(401);
     expect((await fetch(base + '/compile', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})).status).toBe(401);
     const injected = await fetch(base + '/compile', {method: 'POST', headers, body: JSON.stringify({board: 'arduino-uno-r3', source: 'void setup(){}', ownerId: 'another-account', url: 'https://attacker.invalid'})});
     expect(injected.status).toBe(400); expect(hardware.compile).not.toHaveBeenCalled();
@@ -54,10 +58,29 @@ describe('Hardware API identity, DTO and public error envelopes', () => {
     const status = await fetch(base + '/status', {headers});
     expect(status.status).toBe(200); expect(status.headers.get('cache-control')).toContain('no-store');
     expect(hardware.status).toHaveBeenCalledWith({id: 'confirmed-session-owner'});
-    expect(hardware.compile).not.toHaveBeenCalled();
+    expect(hardware.compile).not.toHaveBeenCalled(); expect(hardware.prepare).not.toHaveBeenCalled();
     const body = {board: 'arduino-uno-r3', source: 'void setup(){}\nvoid loop(){}'};
     expect((await fetch(base + '/compile', {method: 'POST', headers, body: JSON.stringify(body)})).status).toBe(201);
     expect(hardware.compile).toHaveBeenCalledWith({id: 'confirmed-session-owner'}, body, expect.any(AbortSignal));
+  });
+  it('explicit preparation uses the confirmed owner, no source body and a private uncached response', async () => {
+    const response = await fetch(base + '/prepare', {method: 'POST', headers: {Authorization: 'Bearer fixture-student'}});
+    expect(response.status).toBe(200); expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.json()).toMatchObject({success: true, data: {ready: true}});
+    expect(hardware.prepare).toHaveBeenCalledWith({id: 'confirmed-session-owner'}, expect.any(AbortSignal));
+    expect(hardware.compile).not.toHaveBeenCalled();
+  });
+  it('closing the preparation response aborts work and removes its close listener', async () => {
+    const response = Object.assign(new EventEmitter(), {writableEnded: false});
+    let signal: AbortSignal | undefined, finish: (() => void) | undefined;
+    hardware.prepare.mockImplementation((_actor, activeSignal: AbortSignal) => {
+      signal = activeSignal;
+      return new Promise(resolve => { finish = () => resolve({ready: true}); });
+    });
+    const pending = new HardwareController(hardware as unknown as HardwareService).prepare({id: 'confirmed-session-owner'} as never, response as unknown as Response);
+    expect(signal?.aborted).toBe(false); response.emit('close'); expect(signal?.aborted).toBe(true);
+    finish?.(); await pending;
+    expect(response.listenerCount('close')).toBe(0);
   });
   it('retains the hardware code and safe diagnostics through the application exception filter', async () => {
     const diagnostics = [{line: 4, column: 2, severity: 'error', message: 'expected semicolon'}];

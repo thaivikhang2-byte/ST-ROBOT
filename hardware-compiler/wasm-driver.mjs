@@ -23,7 +23,9 @@ export async function runWasmTool(tool, args, output, extraFiles, signal) {
     worker.once('close', () => {
       signal?.removeEventListener('abort', stop);
       if (signal?.aborted) reject(signal.reason);
-      else if (failure || !result) reject(Error('WebAssembly compiler stage unavailable'));
+      else if (failure || !result) {
+        const error = Error('WebAssembly compiler stage unavailable'); error.stage = tool; reject(error);
+      }
       else resolve(result);
     });
     worker.send({tool, args, output, extraFiles}, error => { if (error) { failure = error; stop(); } });
@@ -57,7 +59,7 @@ export async function compileWasmSketch(source, signal) {
   for (const [tool, args, output] of stages) {
     const result = await runWasmTool(tool, args, output, files, signal);
     logs = (logs + result.logs).slice(0, 65536);
-    if (result.code || result.failure) return {code: 1, logs};
+    if (result.code || result.failure) return {code: 1, logs, stage: tool, ...(result.failure ? {failure: result.failure} : {})};
     if (!(result.bytes instanceof Uint8Array)) throw Error('Invalid compiler output');
     files.splice(0, files.length, [output, result.bytes]);
   }

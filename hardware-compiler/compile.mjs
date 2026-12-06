@@ -5,9 +5,6 @@ import {compileWasmSketch} from './wasm-driver.mjs';
 export const SOURCE_LIMIT = 32768;
 export const BOARD = 'arduino-uno-r3';
 export const COMPILER = 'avr-gcc-7.3.0 WebAssembly / ArduinoCore-avr-1.8.8';
-const headers = new Set(['Arduino.h', 'EEPROM.h', 'Wire.h', 'SPI.h', 'SoftwareSerial.h',
-  'math.h', 'stdint.h', 'stdbool.h', 'stdlib.h', 'string.h', 'ctype.h', 'limits.h',
-  'avr/io.h', 'avr/pgmspace.h', 'avr/interrupt.h', 'util/delay.h']);
 
 export class CompileError extends Error {
   constructor(code, message, status = 422, diagnostics = []) {
@@ -16,30 +13,11 @@ export class CompileError extends Error {
 }
 
 export function validateSource(source, board) {
-  if (board !== BOARD) throw new CompileError('HARDWARE_BOARD_UNSUPPORTED', 'Chỉ hỗ trợ Arduino Uno R3 / ATmega328P.', 400);
+  if (board !== BOARD) throw new CompileError('HARDWARE_BOARD_UNSUPPORTED', 'Bộ biên dịch dành cho Arduino Uno dùng ATmega328P.', 400);
   if (typeof source !== 'string' || !source.trim() || Buffer.byteLength(source, 'utf8') > SOURCE_LIMIT || source.includes('\0'))
     throw new CompileError('HARDWARE_SOURCE_INVALID', 'Mã Arduino cần có nội dung, tối đa 32 KiB và không chứa ký tự rỗng.', 400);
-  // Phase-2 line splicing precedes preprocessing. Strip comments while retaining
-  // strings so include paths remain explicit and cannot hide behind a macro.
-  const folded = source.replace(/\\\r?\n/g, '').replace(/%:/g, '#');
-  const cleaned = folded.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
-    value => value.startsWith('/*') || value.startsWith('//') ? value.replace(/[^\n]/g, ' ') : value);
-  const codeOnly = cleaned.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, value => value.replace(/[^\n]/g, ' '));
-  if (/\?\?[/=]/.test(folded) || /##|\b(?:asm|__asm|__asm__|__has_include|__has_include_next)\b|\.(?:incbin|include)\b/i.test(codeOnly))
-    throw new CompileError('HARDWARE_SOURCE_INVALID', 'Mã chứa chỉ thị hợp ngữ hoặc tiền xử lý chưa được hỗ trợ.', 400);
-  for (const line of cleaned.split(/\r?\n/)) {
-    const directive = line.match(/^\s*#\s*([A-Za-z_][A-Za-z0-9_]*)\b(.*)$/);
-    if (!directive) continue;
-    const [, name, rest] = directive;
-    if (name === 'include') {
-      const include = rest.trim().match(/^(?:<([^<>]+)>|"([^"\\]+)")\s*$/);
-      const header = include?.[1] || include?.[2];
-      if (!header || !headers.has(header)) throw new CompileError('HARDWARE_LIBRARY_UNSUPPORTED',
-        'Chỉ dùng thư viện có sẵn: Arduino, EEPROM, Wire, SPI, SoftwareSerial và các header C/AVR được hỗ trợ.', 400);
-    } else if (!['define', 'if', 'ifdef', 'ifndef', 'elif', 'else', 'endif', 'undef', 'error', 'warning', 'line'].includes(name)) {
-      throw new CompileError('HARDWARE_SOURCE_INVALID', 'Chỉ thị tiền xử lý này chưa được hỗ trợ.', 400);
-    }
-  }
+  // GCC handles actual C++ syntax and available headers. The WebAssembly
+  // filesystem, not a regex over source, isolates files and credentials.
   return createHash('sha256').update(source, 'utf8').digest('hex');
 }
 
@@ -80,7 +58,7 @@ export function inspectHex(hex) {
 }
 
 export class UnoCompiler {
-  constructor({timeoutMs = 20000} = {}) { this.timeoutMs = timeoutMs; this.active = false; }
+  constructor({timeoutMs = 60000} = {}) { this.timeoutMs = timeoutMs; this.active = false; }
   async ready() { try { await verifyWasmAssets(); return true; } catch { return false; } }
   async cleanup() { /* Every tool worker has a private virtual filesystem and is discarded. */ }
   async compile({source, board}, {signal} = {}) {
@@ -94,17 +72,31 @@ export class UnoCompiler {
     try {
       const result = await compileWasmSketch(source, combined);
       const diagnostics = diagnosticsFrom(result.logs);
+      if (result.failure) {
+        const labels = {cc1plus: 'C++', as: 'hợp ngữ', ld: 'liên kết', objcopy: 'tạo HEX'};
+        const stage = labels[result.stage] || 'xử lý';
+        const error = new CompileError('HARDWARE_COMPILER_FAILED', `Bộ biên dịch gặp lỗi ở bước ${stage}. Chưa thể kết luận mã sai.`, 503,
+          [{severity: 'error', message: 'Tiến trình biên dịch bị gián đoạn hoặc vượt giới hạn tài nguyên. Mã vẫn được giữ; hãy thử lại sau.'}]);
+        error.stage = result.stage; throw error;
+      }
       if (result.code) {
         if (!diagnostics.length && result.logs.trim()) diagnostics.push({severity: 'error', message: result.logs.trim()
           .replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\/(?:tmp|opt|usr|sandbox)\/[^\s:'"]+/g, '[compiler]').slice(-500)});
-        throw new CompileError('HARDWARE_COMPILE_FAILED', 'Biên dịch chưa thành công. Kiểm tra các dòng lỗi trong mã.', 422, diagnostics);
+        const missingHeader = /fatal error:.*(?:No such file|file not found)/i.test(result.logs);
+        const internal = /internal compiler error:/i.test(result.logs);
+        const error = new CompileError(internal ? 'HARDWARE_COMPILER_FAILED' : missingHeader ? 'HARDWARE_LIBRARY_UNSUPPORTED' : 'HARDWARE_COMPILE_FAILED',
+          internal ? 'Bộ biên dịch gặp lỗi nội bộ; chưa thể kết luận mã sai.' : missingHeader ? 'Không tìm thấy header hoặc thư viện trong bộ biên dịch.' : 'Biên dịch chưa thành công. Xem chi tiết để sửa mã.',
+          internal ? 503 : 422, diagnostics);
+        error.stage = result.stage; throw error;
       }
       return {board: BOARD, hex: result.hex, sourceHash, diagnostics, ...inspectHex(result.hex), compiler: COMPILER};
     } catch (error) {
       if (signal?.aborted) throw new CompileError('HARDWARE_COMPILE_ABORTED', 'Yêu cầu biên dịch đã hủy.', 499);
-      if (deadline.signal.aborted) throw new CompileError('HARDWARE_COMPILE_TIMEOUT', 'Biên dịch quá thời gian cho phép; hãy rút gọn mã và thử lại.', 422);
+      if (deadline.signal.aborted) throw new CompileError('HARDWARE_COMPILE_TIMEOUT', 'Máy chủ chưa biên dịch xong trong thời gian cho phép. Mã vẫn được giữ; đây chưa phải kết luận mã sai.', 422);
       if (error instanceof CompileError) throw error;
-      throw new CompileError('HARDWARE_COMPILER_FAILED', 'Bộ biên dịch WebAssembly chưa tạo được firmware hợp lệ. Vui lòng thử lại.', 503);
+      const unavailable = new CompileError('HARDWARE_COMPILER_FAILED', 'Tiến trình biên dịch bị gián đoạn. Chưa thể kết luận mã sai; hãy thử lại sau.', 503,
+        [{severity: 'error', message: 'Bộ biên dịch chưa trả về kết quả. Mã vẫn được giữ và chưa được nạp vào bo.'}]);
+      unavailable.stage = error?.stage; throw unavailable;
     } finally { clearTimeout(timer); this.active = false; }
   }
 }

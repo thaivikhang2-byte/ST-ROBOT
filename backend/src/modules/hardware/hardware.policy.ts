@@ -16,15 +16,44 @@ export function validateHardwareSource(board: unknown, source: unknown): string 
   return source;
 }
 
-export function compilerDiagnostics(value: unknown): CompilerDiagnostic[] {
+export function compilerDiagnostics(value: unknown, secrets: readonly string[] = []): CompilerDiagnostic[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, 12).flatMap(item => {
     if (!object(item) || typeof item.message !== 'string' || !['error', 'warning', 'note'].includes(String(item.severity))) return [];
-    const message = item.message.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, 500);
+    let message = item.message;
+    for (const secret of secrets) if (secret) message = message.split(secret).join('[redacted]');
+    message = message.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, 500);
     return [{message, severity: item.severity as CompilerDiagnostic['severity'],
       ...(Number.isInteger(item.line) && Number(item.line) > 0 && Number(item.line) <= 32768 ? {line: Number(item.line)} : {}),
       ...(Number.isInteger(item.column) && Number(item.column) > 0 && Number(item.column) <= 32768 ? {column: Number(item.column)} : {})}];
   });
+}
+
+/** Interpret only stable worker codes, never its arbitrary top-level message. */
+export function compilerFailure(code: unknown, diagnostics: CompilerDiagnostic[], stage?: unknown): HardwareException {
+  const withHint = (hint: string) => diagnostics.length ? diagnostics : [{severity: 'error' as const, message: hint}];
+  if (code === 'HARDWARE_COMPILER_FAILED') {
+    const stages: Record<string, string> = {cc1plus: 'biên dịch C++', as: 'hợp dịch', ld: 'liên kết chương trình', objcopy: 'tạo tệp HEX'};
+    const knownStage = typeof stage === 'string' && Object.hasOwn(stages, stage) ? stage : undefined;
+    return new HardwareException('HARDWARE_COMPILER_RESPONSE_INVALID', 'Máy chủ biên dịch gặp lỗi nội bộ. Mã vẫn được giữ và chưa được nạp vào bo.', HttpStatus.BAD_GATEWAY,
+      {category: 'internal-compiler', ...(knownStage ? {stage: knownStage} : {}), diagnostics: withHint(knownStage
+        ? `Dịch vụ biên dịch gặp lỗi ở bước ${stages[knownStage]}. Quản trị viên cần kiểm tra dịch vụ.`
+        : 'Dịch vụ biên dịch gặp lỗi nội bộ. Quản trị viên cần kiểm tra dịch vụ.')});
+  }
+  if (code === 'HARDWARE_LIBRARY_UNSUPPORTED')
+    return new HardwareException('HARDWARE_COMPILE_FAILED', 'Bộ biên dịch chưa hỗ trợ thư viện hoặc header được yêu cầu.', HttpStatus.UNPROCESSABLE_ENTITY,
+      {category: 'unsupported-library', diagnostics: withHint('Kiểm tra các dòng #include và thư viện được cài trên máy chủ biên dịch.')});
+  if (code === 'HARDWARE_SOURCE_INVALID')
+    return new HardwareException('HARDWARE_SOURCE_INVALID', 'Nhập mã Arduino dạng văn bản UTF-8, tối đa 32 KiB và không chứa ký tự rỗng.', HttpStatus.BAD_REQUEST,
+      {category: 'unsupported-source', diagnostics: withHint('Kiểm tra tệp hoặc đoạn mã đang dán trước khi chuẩn bị lại chương trình.')});
+  if (code === 'HARDWARE_COMPILE_TIMEOUT')
+    return new HardwareException('HARDWARE_COMPILER_TIMEOUT', 'Biên dịch đã vượt thời gian cho phép. Mã vẫn được giữ và chưa được nạp vào bo.', HttpStatus.GATEWAY_TIMEOUT,
+      {category: 'timeout', diagnostics: withHint('Bộ biên dịch đã dừng do quá thời gian; có thể thử lại sau hoặc giảm khối lượng cần biên dịch.')});
+  if (!diagnostics.length)
+    return new HardwareException('HARDWARE_COMPILER_RESPONSE_INVALID', 'Máy chủ biên dịch chưa trả về chi tiết lỗi. Mã vẫn được giữ và chưa được nạp vào bo.', HttpStatus.BAD_GATEWAY,
+      {category: 'diagnostic-unavailable', diagnostics: withHint('Bộ biên dịch chưa cung cấp chẩn đoán. Quản trị viên cần kiểm tra dịch vụ biên dịch.')});
+  return new HardwareException('HARDWARE_COMPILE_FAILED', 'Mã chưa biên dịch được. Xem các dòng báo lỗi để sửa rồi thử lại.', HttpStatus.UNPROCESSABLE_ENTITY,
+    {category: 'compile', diagnostics});
 }
 
 /** Validate transport output before a browser can offer it for flashing. */

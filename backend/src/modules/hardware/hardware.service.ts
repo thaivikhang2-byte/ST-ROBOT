@@ -7,7 +7,7 @@ import { RequestUser } from '../../shared/sdk';
 import { LearningAccessService } from '../progress/learning-access.service';
 import { HardwareException } from './hardware.errors';
 import { CompileHardwareDto } from './hardware.dto';
-import { compilerDiagnostics, HARDWARE_SOURCE_BYTES, UNO_BOARD, unoFirmwareBytes, validateHardwareSource } from './hardware.policy';
+import { compilerDiagnostics, compilerFailure, HARDWARE_SOURCE_BYTES, UNO_BOARD, unoFirmwareBytes, validateHardwareSource } from './hardware.policy';
 import { hardwareCompilerConfig, HardwareCompilerTransport } from './hardware-transport';
 
 const acquire = `
@@ -32,6 +32,11 @@ export class HardwareService {
       && (this.config.get('app.nodeEnv') || this.config.get('NODE_ENV')) !== 'production';
     return hardwareCompilerConfig(this.config.get('HARDWARE_COMPILER_URL'), this.config.get('HARDWARE_COMPILER_SECRET'), local);
   }
+  private requireCompiler() {
+    const config = this.compiler();
+    if (!config) throw new HardwareException('HARDWARE_COMPILER_UNAVAILABLE', 'Máy chủ chưa được cấu hình biên dịch Arduino. Quản trị viên cần kết nối dịch vụ biên dịch một lần để mọi người dán mã và nạp trực tiếp trên web. Mã chưa được nạp vào bo.', HttpStatus.SERVICE_UNAVAILABLE, {setupRequired: true});
+    return config;
+  }
   private currentActor(actor: RequestUser) {
     return this.prisma.$transaction(tx => this.access.actor(tx, actor, 'learning:read'));
   }
@@ -45,11 +50,30 @@ export class HardwareService {
         {id: 'microbit-v2', name: 'micro:bit V2', language: 'MicroPython', transport: 'web-usb', compiler: 'browser'},
       ]};
   }
+  async prepare(actor: RequestUser, externalSignal?: AbortSignal) {
+    await this.currentActor(actor);
+    const config = this.requireCompiler();
+    const timeout = AbortSignal.timeout(90000);
+    const signal = externalSignal ? AbortSignal.any([timeout, externalSignal]) : timeout;
+    const checkSignal = () => {
+      if (externalSignal?.aborted) throw new HardwareException('HARDWARE_REQUEST_CANCELLED', 'Đã hủy chuẩn bị bộ biên dịch.', HttpStatus.REQUEST_TIMEOUT);
+      if (timeout.aborted) throw new HardwareException('HARDWARE_COMPILER_TIMEOUT', 'Máy chủ biên dịch chưa sẵn sàng trong thời hạn cho phép. Mã của bạn vẫn được giữ.', HttpStatus.GATEWAY_TIMEOUT);
+    };
+    try { checkSignal(); await this.transport.ready(config, signal); }
+    catch (error) {
+      checkSignal();
+      if (error instanceof HardwareException) throw error;
+      throw new HardwareException('HARDWARE_COMPILER_UNAVAILABLE', 'Chưa kết nối được bộ biên dịch Arduino. Mã của bạn vẫn được giữ; hãy thử lại sau.', HttpStatus.SERVICE_UNAVAILABLE);
+    }
+    checkSignal();
+    await this.currentActor(actor);
+    checkSignal();
+    return {ready: true};
+  }
   async compile(actor: RequestUser, dto: CompileHardwareDto, externalSignal?: AbortSignal) {
     const source = validateHardwareSource(dto.board, dto.source);
     await this.currentActor(actor);
-    const config = this.compiler();
-    if (!config) throw new HardwareException('HARDWARE_COMPILER_UNAVAILABLE', 'Máy chủ chưa được cấu hình biên dịch Arduino. Quản trị viên cần kết nối dịch vụ biên dịch một lần để mọi người dán mã và nạp trực tiếp trên web. Mã chưa được nạp vào bo.', HttpStatus.SERVICE_UNAVAILABLE, {setupRequired: true});
+    const config = this.requireCompiler();
     const lockToken = randomUUID(), lockKey = 'hardware:compile:flight:' + actor.id;
     let acquired: number;
     try { acquired = Number(await this.redis.getClient().eval(acquire, 2, 'hardware:compile:minute:' + actor.id, lockKey, lockToken)); }
@@ -70,9 +94,10 @@ export class HardwareService {
       }
       const body = object(response.body) ? response.body : {};
       if (response.status === 401 || response.status === 403) throw new HardwareException('HARDWARE_COMPILER_AUTH_FAILED', 'Kết nối bộ biên dịch cần được quản trị viên kiểm tra.', HttpStatus.SERVICE_UNAVAILABLE);
+      const diagnostics = compilerDiagnostics(body.diagnostics, [config.secret]);
+      if (response.status === 503 && body.code === 'HARDWARE_COMPILER_FAILED') throw compilerFailure(body.code, diagnostics, body.stage);
       if ([429, 502, 503, 504].includes(response.status)) throw new HardwareException('HARDWARE_COMPILER_BUSY', 'Bộ biên dịch đang bận hoặc chưa sẵn sàng. Mã của bạn vẫn được giữ; hãy thử lại sau.', HttpStatus.SERVICE_UNAVAILABLE);
-      const diagnostics = compilerDiagnostics(body.diagnostics);
-      if (response.status === 422 || response.status === 400) throw new HardwareException('HARDWARE_COMPILE_FAILED', 'Mã chưa biên dịch được. Xem các dòng báo lỗi để sửa rồi thử lại.', HttpStatus.UNPROCESSABLE_ENTITY, {diagnostics});
+      if (response.status === 422 || response.status === 400) throw compilerFailure(body.code, diagnostics, body.stage);
       const sourceHash = createHash('sha256').update(source, 'utf8').digest('hex');
       if (response.status !== 200 || body.board !== UNO_BOARD || body.sourceHash !== sourceHash || typeof body.hex !== 'string') {
         throw new HardwareException('HARDWARE_COMPILER_RESPONSE_INVALID', 'Kết quả biên dịch không khớp mã hoặc bo đã chọn. Chưa nạp vào thiết bị.', HttpStatus.BAD_GATEWAY);

@@ -14,7 +14,8 @@ const assets = async url => {
     const body = await fs.readFile(url, 'utf8');
     return new Response(tamper && String(url).endsWith('.hex') ? body.replace(':', ';') : body, {status:200});
 };
-const account = {request:async (path,options) => {requests.push({path,options});return reply;}};
+const account = {user:{id:'fixture-owner'},sessionVersion:1,
+    request:async (path,options) => {requests.push({path,options});return path==='/v1/hardware/prepare'?{ready:true}:reply;}};
 const port = {};
 const browser = {serial:{requestPort:async()=>{deviceRequests.push('serial');return port;}},
     usb:{requestDevice:async options=>{deviceRequests.push(options);return {vendorId:0x0d28,productId:0x0204};}}};
@@ -29,11 +30,62 @@ assert.equal(deviceRequests.length,0,'preparing never asks for device permission
 
 const edited=source+'\n// learner comment\n';
 reply={board:'arduino-uno-r3',hex:sample.hex,sourceHash:hash(edited),diagnostics:[]};
-const custom=await controller.compile({board:'arduino-uno-r3',source:edited});
+const customProgress=[];
+const custom=await controller.compile({board:'arduino-uno-r3',source:edited},{onProgress:value=>customProgress.push(value)});
 assert.equal(custom.origin,'source');
-assert.deepEqual(requests[0].options.body,{board:'arduino-uno-r3',source:edited});
-assert.equal(requests[0].path,'/v1/hardware/compile');
-assert.equal(requests[0].options.timeoutMs,105000,'preparation must allow a bounded Free-worker cold start');
+assert.deepEqual(requests.map(value=>value.path),['/v1/hardware/prepare','/v1/hardware/compile']);
+assert.equal(requests[0].options.method,'POST');
+assert.equal(Object.hasOwn(requests[0].options,'body'),false,'readiness must contain no private source');
+assert.equal(requests[0].options.timeoutMs,100000,'readiness must cover the bounded backend cold start separately from compilation');
+assert.deepEqual(requests[1].options.body,{board:'arduino-uno-r3',source:edited});
+assert.equal(requests[1].options.timeoutMs,105000,'actual compilation has its own bounded request deadline');
+assert.deepEqual(customProgress.map(value=>value.phase),['warming','compiling','prepared']);
+assert.match(customProgress[0].message,/chưa được gửi/);
+assert.match(customProgress[1].message,/đã sẵn sàng/);
+
+const emptyManifest=async()=>new Response(JSON.stringify({version:1,board:'arduino-uno-r3',entries:{}}));
+for(const change of ['owner','session']) {
+    const heldRequests=[];
+    let releaseReady, startedReady;
+    const started=new Promise(resolve=>{startedReady=resolve;});
+    const heldAccount={user:{id:'owner-a'},sessionVersion:1,request:async(path,options)=>{
+        heldRequests.push({path,options});
+        assert.equal(path,'/v1/hardware/prepare');
+        startedReady();
+        return new Promise(resolve=>{releaseReady=()=>resolve({ready:true});});
+    }};
+    const heldController=createHardwareController({account:heldAccount,fetchImpl:emptyManifest});
+    const held=heldController.compile({board:'arduino-uno-r3',source:edited});
+    await started;
+    if(change==='owner')heldAccount.user={id:'owner-b'};
+    else heldAccount.sessionVersion++;
+    releaseReady();
+    await assert.rejects(held,error=>error.code==='REQUEST_ABORTED');
+    assert.equal(heldRequests.length,1,'old private source must not reach compile after owner/session changes during readiness');
+}
+for(const ready of [null,false,{ready:false},{ready:'true'}]) {
+    const paths=[];
+    const unavailable=createHardwareController({fetchImpl:emptyManifest,account:{request:async path=>{paths.push(path);return ready;}}});
+    await assert.rejects(unavailable.compile({board:'arduino-uno-r3',source:edited}),error=>error.code==='HARDWARE_COMPILER_UNAVAILABLE');
+    assert.deepEqual(paths,['/v1/hardware/prepare']);
+}
+const outdatedPaths=[];
+const outdated=createHardwareController({fetchImpl:emptyManifest,account:{request:async path=>{
+    outdatedPaths.push(path);throw Object.assign(Error('not found'),{status:404});
+}}});
+await assert.rejects(outdated.compile({board:'arduino-uno-r3',source:edited}),error=>error.code==='HARDWARE_COMPILER_UPDATE_REQUIRED'&&/cập nhật/.test(error.message));
+assert.deepEqual(outdatedPaths,['/v1/hardware/prepare']);
+let releaseCancelledReady, beganCancelledReady;
+const cancelReadiness=new AbortController(),cancelledPaths=[];
+const cancelStarted=new Promise(resolve=>{beganCancelledReady=resolve;});
+const cancellable=createHardwareController({fetchImpl:emptyManifest,account:{request:async(path,options)=>{
+    cancelledPaths.push(path);assert.equal(options.signal,cancelReadiness.signal);beganCancelledReady();
+    return new Promise(resolve=>{releaseCancelledReady=()=>resolve({ready:true});});
+}}});
+const cancelledPreparation=cancellable.compile({board:'arduino-uno-r3',source:edited},{signal:cancelReadiness.signal});
+await cancelStarted;cancelReadiness.abort();releaseCancelledReady();
+await assert.rejects(cancelledPreparation,error=>error.code==='REQUEST_ABORTED');
+assert.deepEqual(cancelledPaths,['/v1/hardware/prepare']);
 reply={...reply,sourceHash:hash('other source')};
 await assert.rejects(controller.compile({board:'arduino-uno-r3',source:edited}),error=>error.code==='HARDWARE_FIRMWARE_INVALID');
 reply={...reply,sourceHash:hash(edited),board:'microbit-v2'};
@@ -169,4 +221,4 @@ await assert.rejects(diagnosticAccount.request('/v1/hardware/compile',{auth:fals
     assert.deepEqual(error.diagnostics,[{severity:'error',line:7,column:3,message:'expected semicolon'}]);return true;
 });
 await assert.rejects(diagnosticAccount.request('/v1/learner-state',{auth:false}),error=>!Object.hasOwn(error,'diagnostics'));
-console.log('PASS hardware controller: firmware integrity, authenticated compile, explicit gestures, read-only Serial reconnect/UTF-8/DTR, busy-port ownership, DOM disconnect classification, selected-port event cleanup, late-open/stalled-read cleanup and private cache clearing');
+console.log('PASS hardware controller: source-free readiness before authenticated compile, exact firmware, owner/session/cancellation guards, explicit gestures, read-only Serial reconnect/UTF-8/DTR, busy-port ownership, disconnect cleanup and private cache clearing');

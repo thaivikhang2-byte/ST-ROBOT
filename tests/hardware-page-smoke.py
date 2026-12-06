@@ -44,6 +44,9 @@ with sync_playwright() as pw:
             calls.append(parsed.path)
             if parsed.path.endswith('/status'):
                 r.fulfill(status=200,headers=cors,content_type='application/json',body=json.dumps({'success':True,'data':{'compiler':{'configured':False,'verification':'not-probed'}}}))
+            elif parsed.path.endswith('/prepare'):
+                assert not r.request.post_data
+                r.fulfill(status=200,headers=cors,content_type='application/json',body=json.dumps({'success':True,'data':{'ready':True}}))
             else:
                 r.fulfill(status=422,headers=cors,content_type='application/json',body=json.dumps({'success':False,'message':'Mã chưa biên dịch được.','error':{'code':'HARDWARE_COMPILE_FAILED','details':{'diagnostics':[{'severity':'error','line':7,'column':3,'message':'expected semicolon <script>window.hardwareBad=1</script>'}]}}}))
         elif parsed.netloc==urlparse(base).netloc:

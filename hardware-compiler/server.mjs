@@ -39,7 +39,8 @@ export function createCompilerServer({ secret, compiler = new UnoCompiler() } = 
     } catch (error) {
       if (controller.signal.aborted) return;
       const safe = error instanceof CompileError ? error : new CompileError('HARDWARE_COMPILER_FAILED', 'Biên dịch chưa thành công.', 503);
-      send(safe.status, { code: safe.code, message: safe.message, diagnostics: safe.diagnostics });
+      send(safe.status, { code: safe.code, message: safe.message, diagnostics: safe.diagnostics,
+        ...(['cc1plus', 'as', 'ld', 'objcopy'].includes(safe.stage) ? {stage: safe.stage} : {}) });
     }
   });
 }

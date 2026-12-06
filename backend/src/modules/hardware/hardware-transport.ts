@@ -23,7 +23,7 @@ export function hardwareCompilerConfig(raw: unknown, secret: unknown, localAllow
 @Injectable()
 export class HardwareCompilerTransport implements OnModuleDestroy {
   private readonly agent = new Agent({
-    connections: 2, headersTimeout: 70000, bodyTimeout: 25000,
+    connections: 2, headersTimeout: 90000, bodyTimeout: 25000,
     connect: { lookup(hostname, options, callback) {
       lookup(hostname, {all: true, verbatim: true}, (error, addresses) => {
         if (error) return callback(error, [], undefined);
@@ -52,7 +52,8 @@ export class HardwareCompilerTransport implements OnModuleDestroy {
     }
     // Render may return an HTML starting/busy page. Preserve its status without
     // parsing or forwarding that page, and never retry a compilation POST.
-    if ([401, 403, 429, 502, 503, 504].includes(response.status)) {
+    if ([401, 403].includes(response.status) || [429, 502, 503, 504].includes(response.status)
+      && !/application\/json/i.test(response.headers.get('content-type') || '')) {
       await response.body?.cancel();
       return {status: response.status, body: {}};
     }
@@ -82,10 +83,10 @@ export class HardwareCompilerTransport implements OnModuleDestroy {
     try { return {status: response.status, body: JSON.parse(Buffer.concat(chunks).toString('utf8'))}; }
     catch { throw new HardwareException('HARDWARE_COMPILER_RESPONSE_INVALID', 'Bộ biên dịch chưa trả về kết quả đúng định dạng.', HttpStatus.BAD_GATEWAY); }
   }
-  async compile(config: HardwareCompilerConfig, source: string, signal: AbortSignal): Promise<{status: number; body: unknown}> {
+  async ready(config: HardwareCompilerConfig, signal: AbortSignal): Promise<void> {
     // A user-requested preparation may wake a sleeping Free worker. Readiness
     // probes contain neither source nor credentials. There are no idle pings.
-    const warming = AbortSignal.any([signal, AbortSignal.timeout(65000)]);
+    const warming = AbortSignal.any([signal, AbortSignal.timeout(85000)]);
     try {
       while (true) {
         warming.throwIfAborted();
@@ -105,10 +106,13 @@ export class HardwareCompilerTransport implements OnModuleDestroy {
       }
     } catch (error) {
       if (warming.aborted && !signal.aborted)
-        throw new HardwareException('HARDWARE_COMPILER_TIMEOUT', 'Máy chủ biên dịch chưa khởi động xong sau một phút. Mã của bạn vẫn được giữ; hãy thử lại sau.', HttpStatus.GATEWAY_TIMEOUT);
+        throw new HardwareException('HARDWARE_COMPILER_TIMEOUT', 'Máy chủ biên dịch chưa khởi động xong trong thời gian chờ. Mã vẫn được giữ; hãy thử lại sau.', HttpStatus.GATEWAY_TIMEOUT);
       throw error;
     }
     signal.throwIfAborted();
+  }
+  async compile(config: HardwareCompilerConfig, source: string, signal: AbortSignal): Promise<{status: number; body: unknown}> {
+    await this.ready(config, signal);
     return this.request(config, '/compile', signal, source);
   }
   async onModuleDestroy() { await this.agent.close(); }

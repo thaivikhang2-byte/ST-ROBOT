@@ -101,12 +101,17 @@ jobs:
         run: |
           docker build -t strobot-hardware-compiler:test hardware-compiler
           node tests/hardware-compiler-portability.mjs
-          trap 'docker rm -f strobot-compiler-check >/dev/null 2>&1 || true' EXIT
+          trap 'docker rm -f strobot-compiler-check strobot-standard-check >/dev/null 2>&1 || true' EXIT
           timeout 100s docker run --rm -i --name strobot-compiler-check \
             --network none --memory 384m --cpus 1 --pids-limit 64 \
             --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 \
             strobot-hardware-compiler:test node --input-type=module < hardware-compiler/test/real-compile.mjs
+          timeout 180s docker run --rm -i --name strobot-standard-check \
+            --network none --memory 384m --cpus 1 --pids-limit 64 \
+            --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 \
+            strobot-hardware-compiler:test node --input-type=module < hardware-compiler/test/standard-compile.mjs
           node tests/hardware-compiler-pipeline.mjs
+          node tests/hardware-compiler-pipeline.mjs --slow
           node tests/hardware-wasm-simulation.mjs
       - name: Install browser journey dependencies
         run: |

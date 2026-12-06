@@ -103,23 +103,45 @@ export function createHardwareController({ account = accountService, navigatorOb
             return { unoCompilerAvailable: result?.compiler?.configured === true, verification: result?.compiler?.verification || 'not-probed' };
         },
         async compile({ board, source }, { signal, onProgress } = {}) {
-            boardCheck(board); sourceCheck(source, board === 'arduino-uno-r3' ? 32768 : 20480); aborted(signal);
-            const sourceHash = await digest(source); aborted(signal);
-            if (board !== 'arduino-uno-r3') {
-                const module = await microbitLoader(); aborted(signal);
-                const prepared = await module.buildMicrobitHex(source, { boardId: board, signal, onProgress });
+            const ownerId = account.user?.id, sessionVersion = account.sessionVersion;
+            const current = () => {
                 aborted(signal);
+                if (account.user?.id !== ownerId || account.sessionVersion !== sessionVersion)
+                    throw failure('REQUEST_ABORTED', 'Phiên đăng nhập đã thay đổi. Hãy chuẩn bị lại chương trình trong tài khoản hiện tại.');
+            };
+            boardCheck(board); sourceCheck(source, board === 'arduino-uno-r3' ? 32768 : 20480); aborted(signal);
+            const sourceHash = await digest(source); current();
+            if (board !== 'arduino-uno-r3') {
+                const module = await microbitLoader(); current();
+                const prepared = await module.buildMicrobitHex(source, { boardId: board, signal, onProgress });
+                current();
                 if (prepared?.boardId !== board || typeof prepared.hex !== 'string') throw failure('HARDWARE_FIRMWARE_INVALID', 'Chương trình micro:bit trả về không đúng loại bo.');
                 return { ...prepared, board, sourceHash, origin: 'source' };
             }
             const sample = await preparedSample(sourceHash, signal);
+            current();
             if (sample) { onProgress?.({ phase: 'prepared', loaded: 1, total: 1 }); return sample; }
-            onProgress?.({ phase: 'compiling', message: 'Đang kết nối bộ biên dịch và chuẩn bị chương trình. Nếu máy chủ đang ngủ, lần đầu có thể cần khoảng một phút. Mã của bạn vẫn được giữ.' });
+            onProgress?.({ phase: 'warming', message: 'Đang khởi động bộ biên dịch. Nếu máy chủ đang ngủ, bước này có thể mất hơn một phút. Mã của bạn chưa được gửi để biên dịch.' });
+            current();
+            let readiness;
+            try {
+                readiness = await account.request('/v1/hardware/prepare', { method: 'POST', signal, timeoutMs: 100000 });
+            } catch (error) {
+                current();
+                if (error?.status === 404)
+                    throw failure('HARDWARE_COMPILER_UPDATE_REQUIRED', 'Backend chưa có bước chuẩn bị bộ biên dịch mới. Quản trị viên cần cập nhật strobot-backend trên Render rồi thử lại; mã của bạn vẫn được giữ.');
+                throw error;
+            }
+            current();
+            if (readiness?.ready !== true)
+                throw failure('HARDWARE_COMPILER_UNAVAILABLE', 'Máy chủ chưa xác nhận bộ biên dịch sẵn sàng. Mã của bạn chưa được gửi để biên dịch; hãy thử lại sau.');
+            onProgress?.({ phase: 'compiling', message: 'Bộ biên dịch đã sẵn sàng. Đang biên dịch mã của bạn thành chương trình Arduino Uno; giữ trang này cho đến khi hoàn tất.' });
+            current();
             const result = await account.request('/v1/hardware/compile', { method: 'POST', body: { board, source }, signal, timeoutMs: 105000 });
-            aborted(signal);
+            current();
             if (result?.board !== board || result.sourceHash !== sourceHash || typeof result.hex !== 'string' || result.hex.length > 262144)
                 throw failure('HARDWARE_FIRMWARE_INVALID', 'Máy chủ trả về chương trình không khớp mã hoặc loại bo.');
-            const uno = await loadUno(); aborted(signal);
+            const uno = await loadUno(); current();
             const image = uno.parseUnoHex(result.hex);
             onProgress?.({ phase: 'prepared', loaded: 1, total: 1 });
             return { ...result, board, hex: image.hex, sourceHash, fileName: 'arduino-uno.hex', origin: 'source' };

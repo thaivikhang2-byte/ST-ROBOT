@@ -21,7 +21,7 @@ function fixture(settings: Record<string, unknown> = {}) {
   const prisma = {$transaction: jest.fn(async callback => callback({}))};
   const redisEval = jest.fn().mockResolvedValue(1);
   const redis = {getClient: () => ({eval: redisEval})};
-  const transport = {compile: jest.fn().mockResolvedValue({status: 200, body: {board: data.board, sourceHash, hex, diagnostics: []}})};
+  const transport = {ready: jest.fn().mockResolvedValue(undefined), compile: jest.fn().mockResolvedValue({status: 200, body: {board: data.board, sourceHash, hex, diagnostics: []}})};
   const service = new HardwareService(config, prisma as unknown as PrismaService, access as unknown as LearningAccessService, redis as unknown as RedisService, transport as unknown as HardwareCompilerTransport);
   return {service, config, access, prisma, redisEval, transport};
 }
@@ -32,8 +32,51 @@ describe('Account-bound physical kit compiler gateway', () => {
     const value = await f.service.status(actor);
     expect(value.compiler).toEqual({configured: true, status: 'configured', verification: 'not-probed'});
     expect(f.access.actor).toHaveBeenCalledWith({}, actor, 'learning:read');
+    expect(f.transport.compile).not.toHaveBeenCalled(); expect(f.transport.ready).not.toHaveBeenCalled(); expect(f.redisEval).not.toHaveBeenCalled();
+    expect(JSON.stringify(value)).not.toMatch(/fixture-compiler|compiler\.example/);
+  });
+
+  it('explicit preparation warms only the configured compiler and rechecks the current owner', async () => {
+    const f = fixture();
+    const value = await f.service.prepare(actor);
+    expect(value).toEqual({ready: true});
+    expect(f.access.actor).toHaveBeenCalledTimes(2);
+    expect(f.transport.ready).toHaveBeenCalledWith({baseUrl: 'https://compiler.example.test', secret, local: false}, expect.any(AbortSignal));
     expect(f.transport.compile).not.toHaveBeenCalled(); expect(f.redisEval).not.toHaveBeenCalled();
     expect(JSON.stringify(value)).not.toMatch(/fixture-compiler|compiler\.example/);
+    const unconfigured = fixture({HARDWARE_COMPILER_URL: ''});
+    await expect(unconfigured.service.prepare(actor)).rejects.toMatchObject({code: 'HARDWARE_COMPILER_UNAVAILABLE', details: {setupRequired: true}});
+    expect(unconfigured.transport.ready).not.toHaveBeenCalled();
+    const revoked = fixture(); revoked.access.actor.mockResolvedValueOnce(actor).mockRejectedValueOnce(new UnauthorizedException());
+    await expect(revoked.service.prepare(actor)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(revoked.transport.ready).toHaveBeenCalledTimes(1);
+  });
+
+  it('preparation honors cancellation, its own deadline and safe worker errors without compiling', async () => {
+    const cancelled = fixture(), controller = new AbortController();
+    cancelled.transport.ready.mockImplementation((_config, signal: AbortSignal) => new Promise((_resolve, reject) =>
+      signal.addEventListener('abort', () => reject(new Error('private worker detail')), {once: true})));
+    const request = cancelled.service.prepare(actor, controller.signal);
+    await new Promise(resolve => setImmediate(resolve)); controller.abort();
+    await expect(request).rejects.toMatchObject({code: 'HARDWARE_REQUEST_CANCELLED'});
+    expect(cancelled.transport.compile).not.toHaveBeenCalled();
+    const denied = fixture(); denied.access.actor.mockRejectedValue(new UnauthorizedException());
+    await expect(denied.service.prepare(actor)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(denied.transport.ready).not.toHaveBeenCalled();
+    const failure = fixture(); failure.transport.ready.mockRejectedValue(new Error(secret));
+    try { await failure.service.prepare(actor); throw Error('Expected preparation failure'); }
+    catch (error) {
+      expect(error).toMatchObject({code: 'HARDWARE_COMPILER_UNAVAILABLE'});
+      expect(JSON.stringify((error as {getResponse(): unknown}).getResponse())).not.toContain(secret);
+    }
+    const timed = fixture(), deadline = new AbortController();
+    const spy = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    try {
+      timed.transport.ready.mockImplementation(async () => { deadline.abort(); throw new Error('late'); });
+      await expect(timed.service.prepare(actor)).rejects.toMatchObject({code: 'HARDWARE_COMPILER_TIMEOUT'});
+      expect(spy).toHaveBeenCalledWith(90000);
+      expect(timed.transport.compile).not.toHaveBeenCalled();
+    } finally { spy.mockRestore(); }
   });
 
   it('missing or production-local config disables compilation without blocking status', async () => {
@@ -101,6 +144,45 @@ describe('Account-bound physical kit compiler gateway', () => {
     }
     const auth = fixture(); auth.transport.compile.mockResolvedValue({status: 401, body: {message: secret}} as never);
     await expect(auth.service.compile(actor, data)).rejects.toMatchObject({code: 'HARDWARE_COMPILER_AUTH_FAILED'});
+  });
+
+  it('returns useful safe diagnostics for unsupported libraries and refuses empty upstream diagnoses', async () => {
+    const unsupported = fixture();
+    unsupported.transport.compile.mockResolvedValue({status: 400, body: {code: 'HARDWARE_LIBRARY_UNSUPPORTED', message: secret}} as never);
+    try { await unsupported.service.compile(actor, data); throw Error('Expected unsupported library'); }
+    catch (error) {
+      const value = error as {code: string; getResponse(): unknown};
+      expect(value.code).toBe('HARDWARE_COMPILE_FAILED');
+      expect(value.getResponse()).toMatchObject({error: {details: {category: 'unsupported-library', diagnostics: [{severity: 'error', message: expect.any(String)}]}}});
+      expect(JSON.stringify(value.getResponse())).not.toContain(secret);
+    }
+    const empty = fixture();
+    empty.transport.compile.mockResolvedValue({status: 422, body: {code: 'HARDWARE_COMPILE_FAILED', message: secret, diagnostics: []}} as never);
+    await expect(empty.service.compile(actor, data)).rejects.toMatchObject({code: 'HARDWARE_COMPILER_RESPONSE_INVALID'});
+    const redacted = fixture();
+    redacted.transport.compile.mockResolvedValue({status: 422, body: {code: 'HARDWARE_COMPILE_FAILED', diagnostics: [{severity: 'error', message: `worker credential ${secret}`} ]}} as never);
+    try { await redacted.service.compile(actor, data); throw Error('Expected compile error'); }
+    catch (error) {
+      const body = (error as {getResponse(): unknown}).getResponse();
+      expect(JSON.stringify(body)).not.toContain(secret);
+      expect(body).toMatchObject({error: {details: {diagnostics: [{severity: 'error', message: 'worker credential [redacted]'}]}}});
+    }
+  });
+
+  it('keeps known internal worker failures separate from busy or HTML startup responses', async () => {
+    const internal = fixture();
+    internal.transport.compile.mockResolvedValue({status: 503, body: {code: 'HARDWARE_COMPILER_FAILED', stage: 'ld', message: secret, diagnostics: []}} as never);
+    try { await internal.service.compile(actor, data); throw Error('Expected internal worker failure'); }
+    catch (error) {
+      const value = error as {code: string; getStatus(): number; getResponse(): unknown};
+      expect(value.code).toBe('HARDWARE_COMPILER_RESPONSE_INVALID'); expect(value.getStatus()).toBe(502);
+      expect(value.getResponse()).toMatchObject({error: {details: {category: 'internal-compiler', stage: 'ld', diagnostics: [{severity: 'error', message: expect.any(String)}]}}});
+      expect(JSON.stringify(value.getResponse())).not.toContain(secret);
+    }
+    for (const body of ['<html>starting</html>', {code: 'HARDWARE_COMPILER_BUSY', message: secret}, {}]) {
+      const busy = fixture(); busy.transport.compile.mockResolvedValue({status: 503, body} as never);
+      await expect(busy.service.compile(actor, data)).rejects.toMatchObject({code: 'HARDWARE_COMPILER_BUSY'});
+    }
   });
 
   it('cancels a request without leaving its owner lease and distinguishes timeouts', async () => {

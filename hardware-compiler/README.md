@@ -28,7 +28,8 @@ and actually compiles a small Uno sketch before listening. The health response
 includes `sandbox: webassembly-memfs`. Corrupt assets prevent startup. Browser
 clients use the authenticated backend gateway; they never receive the secret.
 The normal learner flow is paste source, prepare, select USB and flash, without
-importing or downloading HEX files.
+importing or downloading HEX files. Internal service failures, timeout, missing
+headers and actual C++ diagnostics remain distinct through the account gateway.
 
 ## Contract and supported code
 
@@ -39,11 +40,13 @@ Success returns `{board, hex, sourceHash, diagnostics, flashBytes, addressedByte
 compiler}`. The hash covers the original source. Each diagnostic has a severity,
 message and optional line/column. Failed requests do not return usable firmware.
 
-Standard Arduino APIs include Serial, GPIO, timing, `pulseIn`, math, EEPROM,
-Wire, SPI and SoftwareSerial. The include allowlist is in `compile.mjs`.
-Although the upstream bundle contains other libraries, they are not advertised
-or automatically enabled by this service. Additional libraries require explicit
-review, allowlisting and real compilation checks.
+Standard Arduino APIs include Serial, GPIO, timing, `pulseIn`, math and the
+C/AVR headers in the bundled sysroot. The installed libraries are EEPROM, Wire,
+SPI, SoftwareSerial, Servo, Adafruit NeoPixel and HCSR04. GCC handles macros,
+conditional includes, pragmas and AVR inline assembly; the service does not
+reject these valid constructs using source-pattern rules. An external library
+that is not installed still needs its files added and tested; missing headers
+produce a specific compiler diagnostic.
 
 The JavaScript sketch preprocessor adds Arduino.h and ordinary forward function
 declarations while retaining source-line mapping. It leaves advanced C++
@@ -54,8 +57,12 @@ full sketch-preprocessing behavior.
 
 At most one compilation runs at once. A caller receives a busy response for
 concurrent work; there is no hidden unbounded queue or automatic compile retry.
-The existing account gateway enforces identity, per-user rate limits, readiness
-waits and matching source/board checks before returning firmware.
+The account gateway enforces identity, per-user rate limits and matching
+source/board checks before returning firmware. An explicit POST `/prepare` first
+wakes the compiler without sending source. After readiness succeeds, a separate
+POST `/compile` sends the source once. This keeps cold startup and actual
+compilation in separate HTTP requests; neither request needs to combine the
+whole startup delay with the full compilation budget.
 
 ## Isolation and limits
 
@@ -73,14 +80,15 @@ waits and matching source/board checks before returning firmware.
   64 MiB for the other tools. The original assets remain unchanged. Each stage
   also has a 96 MiB JavaScript heap, 16 MiB virtual-file limit, 48 MiB cumulative
   MEMFS allocation budget and 64 KiB captured diagnostic limit.
-- One job has a 20-second deadline. Cancellation or timeout kills the current
+- One job has a 60-second deadline, allowing slower Free instances to finish
+  ordinary sketches that exceed the old 20-second cutoff. Cancellation or timeout kills the current
   stage, and the parent waits for it to exit before another stage starts. Each
   stage process is discarded, releasing compiler/JIT/file memory between tools.
 - Link settings use Uno SRAM origin 0x800100, 2048 bytes SRAM, 1024 bytes EEPROM
   and at most 32256 bytes application flash. HEX checksums, address ranges,
   reset address, EOF and overlaps are validated; bootloader/fuse writes are not
-  generated. Source-pattern checks are an additional input policy, not the VM
-  isolation boundary.
+  generated. The VM filesystem and bounded tool process enforce isolation independently
+  of the C++ syntax supplied by the learner.
 
 Provision at least 384 MiB; 512 MiB leaves additional service overhead. Host
 memory/CPU limits remain useful alongside these per-stage limits. Free services
@@ -104,3 +112,9 @@ checks virtual-device semantics and rejected startup for corrupted assets.
 `tests/hardware-compiler-pipeline.mjs` exercises the frontend controller and
 account gateway against the actual service without a HEX import workaround.
 These tests use owned, bounded fixtures and do not flash a physical board.
+
+`test/standard-compile.mjs` compiles a compatibility matrix including all seven
+installed libraries, standard headers, macros and AVR assembly.
+`tests/hardware-compiler-pipeline.mjs --slow` throttles the owned worker to
+0.1 CPU and compiles the complete two-LED effects regression through the actual
+readiness and account gateway flow; no physical USB is selected.
