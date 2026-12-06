@@ -141,6 +141,45 @@ for (const failure of ['status', 'network']) {
     assert.deepEqual(calls, ['GET', 'POST', 'GET', 'POST']);
 }
 
+// An upstream AI/compiler failure is returned by a running backend. It keeps
+// readiness across navigation without preserving authority or retrying a POST.
+for (const code of ['AI_PROVIDER_AUTH_FAILED', 'AI_TIMEOUT', 'HARDWARE_COMPILE_TIMEOUT', 'FEATURE_DISABLED']) {
+    const saved = storage(), calls = [];
+    const fetchImpl = async (url, options) => {
+        calls.push({ url, options });
+        if (url.endsWith('/system/health/live')) return healthy();
+        if (url.endsWith('/login')) return response(auth());
+        return { ok: false, status: 503, json: async () => ({ success: false,
+            message: 'Fixture upstream failure', error: { code } }) };
+    };
+    const first = new AccountService({ baseUrl, warmup: timing, storage: saved, fetchImpl });
+    await first.prepareConnection();
+    await assert.rejects(first.request('/v1/fixture/upstream', { method: 'POST', body: { private: 'fixture-source' }, auth: false }), { status: 503, code });
+    assert.equal(first.connectionStatus, 'ready');
+    const hint = JSON.parse(saved.getItem(ACCOUNT_CONNECTION_KEY));
+    assert.deepEqual(Object.keys(hint).sort(), ['baseUrl', 'checkedAt', 'version']);
+    const next = new AccountService({ baseUrl, warmup: timing, storage: saved, fetchImpl });
+    assert.equal(next.user, null, 'A readiness hint cannot restore account authority');
+    await next.signIn(credentials);
+    assert.equal(calls.filter(item => item.url.endsWith('/system/health/live')).length, 1);
+    assert.equal(calls.filter(item => item.url.endsWith('/upstream')).length, 1, 'Upstream errors never replay the POST');
+    assert.equal(calls.filter(item => item.url.endsWith('/login')).length, 1);
+}
+
+// Unknown server errors and malformed proxy responses retain the conservative
+// probe on the next explicit attempt, even if they resemble a domain failure.
+for (const payload of [null, { success: false, error: { code: 'INTERNAL_ERROR' } },
+    { success: true, error: { code: 'AI_TIMEOUT' } }, { success: false, error: { code: 'AI_timeout-private' } }]) {
+    const saved = storage();
+    const service = new AccountService({ baseUrl, warmup: timing, storage: saved, fetchImpl: async url => {
+        if (url.endsWith('/system/health/live')) return healthy();
+        return { ok: false, status: 503, json: async () => payload };
+    } });
+    await service.prepareConnection();
+    await assert.rejects(service.request('/v1/fixture/failure', { auth: false }));
+    assert.equal(saved.getItem(ACCOUNT_CONNECTION_KEY), null);
+}
+
 // A late network failure must not erase evidence from a newer successful response.
 {
     const slow = deferred(), saved = storage();

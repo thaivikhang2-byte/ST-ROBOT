@@ -49,6 +49,11 @@ const duration = (value, fallback, maximum) => Number.isFinite(value) && value >
 const timingMs = value => Number.isFinite(value) ? Math.min(86400000, Math.max(0, Math.round(value))) : 0;
 const timingStatus = value => Number.isInteger(value) && value >= 100 && value <= 599 ? value : null;
 const timingRequestId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) ? value : null;
+// A typed upstream failure is still an answer from the running account backend.
+// It must not send the next login/USB action through another cold-start probe.
+const answeredUpstreamRequest = payload => payload?.success === false
+    && typeof payload.error?.code === 'string'
+    && (payload.error.code === 'FEATURE_DISABLED' || /^(?:AI|HARDWARE)_[A-Z0-9_]{1,80}$/.test(payload.error.code));
 const timingError = (error, cancelled) => {
     if (cancelled) return 'CANCELLED';
     if (error?.code === 'REQUEST_ABORTED') return 'TIMEOUT';
@@ -464,7 +469,10 @@ export class AccountService {
             requestId = timingRequestId(payload?.meta?.requestId);
             if (controller.signal.aborted) throw abortedRequest();
             if (!response.ok || payload?.success === false) {
-                if (response.status >= 500) this._forgetConnection(readinessRevision);
+                if (response.status >= 500) {
+                    if (answeredUpstreamRequest(payload)) this._rememberConnection();
+                    else this._forgetConnection(readinessRevision);
+                }
                 const failure = new AccountError(typeof payload?.message === 'string' ? payload.message : 'Không thể thực hiện yêu cầu. Vui lòng thử lại.', response.status, payload?.error?.code || 'HTTP_ERROR');
                 if (path === '/v1/hardware/compile' && typeof failure.code === 'string' && failure.code.startsWith('HARDWARE_')
                     && Array.isArray(payload?.error?.details?.diagnostics)) {

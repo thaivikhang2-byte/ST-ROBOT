@@ -20,6 +20,7 @@ import {HardwarePanel} from '/HardwarePanel.js';
 window.calls=[];window.owner=null;window.course='arduino';window.mode={status:true,serial:true,usb:true,secure:true};
 const controller={
  capabilities(){return{secureContext:mode.secure,serial:mode.serial,usb:mode.usb}},
+ async warmup({signal}){calls.push({kind:'warmup'});return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>{calls.push({kind:'warmup-cancel'});reject(Object.assign(Error('cancelled'),{name:'AbortError'}));},{once:true}))},
  async status(){calls.push({kind:'status'});if(mode.statusNetworkError)throw Error('network');return{unoCompilerAvailable:mode.status}},
  async compile({board,source},{signal,onProgress}){
    calls.push({kind:'compile',board,source});onProgress({progress:.5});
@@ -72,6 +73,13 @@ with sync_playwright() as pw:
         checks.append('guest and page load never request a device or compile')
         page.evaluate('setOwner("owner-a")');page.locator('#hardwarePanel>summary').click()
         page.wait_for_function('calls.filter(c=>c.kind==="status").length===1')
+        page.wait_for_function('calls.filter(c=>c.kind==="warmup").length===1')
+        assert page.evaluate('calls.filter(c=>["compile","connect","flash"].includes(c.kind)).length')==0
+        page.locator('#hardwarePanel>summary').click()
+        page.wait_for_function('calls.filter(c=>c.kind==="warmup-cancel").length===1')
+        page.locator('#hardwarePanel>summary').click()
+        page.wait_for_function('calls.filter(c=>c.kind==="warmup").length===2')
+        checks.append('explicit Uno panel opening prepares the service once without source/device operations and closing cancels background preparation')
         # A returning learner can read existing firmware without preparing or
         # flashing another program, starting from an empty page connection.
         page.locator('#hardwareMonitor>summary').click()

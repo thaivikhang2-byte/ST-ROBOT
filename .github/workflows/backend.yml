@@ -92,6 +92,7 @@ jobs:
           node tests/uno-uploader.mjs
           node tests/microbit-uploader.mjs
           node tests/hardware-controller.mjs
+          node tests/hardware-performance.mjs
           node tests/hardware-work.mjs
           node scripts/build-uno-firmware.mjs --check
           node --test hardware-compiler/test/*.test.mjs

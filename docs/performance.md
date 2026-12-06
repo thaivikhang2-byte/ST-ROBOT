@@ -1,5 +1,18 @@
 # Tốc độ mở trang, đăng nhập và thao tác
 
+## Chuẩn bị chương trình USB ngày 06/12/2026
+
+- Khi người đã đăng nhập chủ động mở **Nạp vào bộ kit thật** với Arduino Uno, web chuẩn bị kết nối bộ biên dịch trong lúc người học nhập mã. Đây là một yêu cầu không chứa mã nguồn và không chạy biên dịch thử. Đóng khung, đổi bài hoặc đổi tài khoản sẽ hủy phần chờ ở nền; nếu người học đã bấm Chuẩn bị, tác vụ đó tiếp tục dùng chung kết nối. Không có vòng lặp giữ máy chủ thức.
+- Kết quả chuẩn bị kết nối được dùng lại tối đa 45 giây trong đúng phiên. Gateway vẫn kiểm tra bộ biên dịch khi gửi mã thật; lỗi kết nối hoặc dịch vụ làm lần sau chuẩn bị lại. Không tự gửi lại yêu cầu biên dịch.
+- Chương trình Uno đã kiểm tra SHA-256 của mã, loại bo và HEX được giữ trong bộ nhớ của tab, tối đa ba bản và mười phút mỗi bản. Chuẩn bị lại đúng mã trong cùng tài khoản/phiên dùng bản này ngay; thay mã tạo bản mới. Đăng xuất, đổi tài khoản, đổi phiên hoặc xóa trạng thái riêng sẽ làm mất bản dùng lại. Không lưu mã/HEX riêng vào cache HTTP hoặc bộ nhớ lưu trữ của trình duyệt.
+- Lỗi có phản hồi JSON hợp lệ từ AI/bộ biên dịch không còn làm web hiểu nhầm backend tài khoản đang mất kết nối. Lần đăng nhập hoặc chuẩn bị USB tiếp theo tránh được một lượt kiểm tra health thừa. Lỗi mạng, phản hồi hỏng và lỗi máy chủ không rõ vẫn được kiểm tra lại. Quyền, mật khẩu và phiên đăng nhập không lấy từ trạng thái kết nối này.
+
+Kiểm thử pipeline thực biên dịch nguyên chương trình LED năm hiệu ứng thành 2.370 byte: trên máy kiểm thử thông thường, lần đầu mất 1.565 ms; chuẩn bị lại cùng mã mất 1 ms và không có yêu cầu biên dịch mới. Đây là số đo fixture frontend/gateway/worker, không phải cam kết thời gian mạng hoặc thời gian nạp USB trên website thật. Tốc độ ghi qua USB và kiểm tra firmware trên bo được giữ nguyên.
+
+Khi giới hạn riêng worker còn 0,1 CPU, chương trình đó mất 33.877 ms ở lượt đầu; lượt chuẩn bị lại được làm tròn về 0 ms và không tạo công việc biên dịch mới. Mã mới hoặc phiên mới vẫn cần biên dịch đầy đủ; phép đo này chỉ chứng minh lợi ích khi dùng lại đúng chương trình đã xác minh.
+
+Các kiểm tra `tests/hardware-performance.mjs`, `tests/hardware-controller.mjs`, `tests/hardware-panel-smoke.py` và `tests/hardware-compiler-pipeline.mjs` xác minh dùng lại đúng mã, giới hạn bộ nhớ/thời hạn, cách ly phiên, không giữ kết quả lỗi và chia sẻ/hủy phần khởi động. Mã mới vẫn cần thời gian biên dịch thực tế; Render Free vẫn có thể mất thêm thời gian khởi động sau khi ngủ.
+
 Bản tối ưu ngày 21/11/2026 giữ giao diện, luồng duyệt học sinh, quyền quản trị và cách lưu bài theo tài khoản. Không đổi nhà cung cấp AI, mật khẩu, database hay gói Render.
 
 ## Thay đổi

@@ -79,13 +79,15 @@ let releaseCancelledReady, beganCancelledReady;
 const cancelReadiness=new AbortController(),cancelledPaths=[];
 const cancelStarted=new Promise(resolve=>{beganCancelledReady=resolve;});
 const cancellable=createHardwareController({fetchImpl:emptyManifest,account:{request:async(path,options)=>{
-    cancelledPaths.push(path);assert.equal(options.signal,cancelReadiness.signal);beganCancelledReady();
+    cancelledPaths.push(path);assert.equal(options.signal.aborted,false);beganCancelledReady();
+    cancelReadiness.signal.addEventListener('abort',()=>queueMicrotask(()=>assert.equal(options.signal.aborted,true)),{once:true});
     return new Promise(resolve=>{releaseCancelledReady=()=>resolve({ready:true});});
 }}});
 const cancelledPreparation=cancellable.compile({board:'arduino-uno-r3',source:edited},{signal:cancelReadiness.signal});
 await cancelStarted;cancelReadiness.abort();releaseCancelledReady();
 await assert.rejects(cancelledPreparation,error=>error.code==='REQUEST_ABORTED');
 assert.deepEqual(cancelledPaths,['/v1/hardware/prepare']);
+controller.clearPrivateData();
 reply={...reply,sourceHash:hash('other source')};
 await assert.rejects(controller.compile({board:'arduino-uno-r3',source:edited}),error=>error.code==='HARDWARE_FIRMWARE_INVALID');
 reply={...reply,sourceHash:hash(edited),board:'microbit-v2'};

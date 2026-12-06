@@ -1,4 +1,5 @@
 import { accountService } from '../../services/AccountService.js';
+import { createCompilerReadiness } from './CompilerReadiness.js?v=hardware-speed-v1';
 
 export const HARDWARE_BOARDS = Object.freeze(['arduino-uno-r3', 'microbit-v1', 'microbit-v2']);
 const encoder = new TextEncoder();
@@ -45,8 +46,23 @@ export function createHardwareController({ account = accountService, navigatorOb
     secureContext = globalThis.isSecureContext,
     fetchImpl = globalThis.fetch?.bind(globalThis),
     loadUno = () => import('./UnoUploader.js?v=uno-family-v2'),
-    loadMicrobit = () => import('./MicrobitUploader.js?v=hardware-v1') } = {}) {
+    loadMicrobit = () => import('./MicrobitUploader.js?v=hardware-v1'), now = Date.now } = {}) {
     const sessions = new Map(), connectionWatchers = new Set();
+    const compilerReadiness = createCompilerReadiness(account, { now }), firmwareCache = new Map();
+    let privateScope, privateEpoch = 0;
+    function clearFirmware() { privateEpoch++; firmwareCache.clear(); compilerReadiness.clear(); }
+    function ensureScope() {
+        const scope = JSON.stringify([account.user?.id ?? null, account.sessionVersion ?? null]);
+        if (scope !== privateScope) { clearFirmware(); privateScope = scope; }
+    }
+    const copyFirmware = value => ({ ...value, ...(Array.isArray(value.diagnostics)
+        ? { diagnostics: value.diagnostics.map(item => ({ ...item })) } : {}) });
+    function rememberFirmware(value) {
+        firmwareCache.delete(value.sourceHash);
+        firmwareCache.set(value.sourceHash, { value: copyFirmware(value), expiresAt: now() + 600000 });
+        while (firmwareCache.size > 3) firmwareCache.delete(firmwareCache.keys().next().value);
+        return value;
+    }
     let microbitModule, sampleManifest;
     const microbitLoader = async () => { microbitModule = await loadMicrobit(); return microbitModule; };
     async function preparedSample(sourceHash, signal) {
@@ -98,15 +114,21 @@ export function createHardwareController({ account = accountService, navigatorOb
     }
     return {
         capabilities,
+        async warmup({ signal } = {}) {
+            ensureScope();
+            return compilerReadiness.prepare({ signal });
+        },
         async status({ signal } = {}) {
             const result = await account.request('/v1/hardware/status', { signal, timeoutMs: 8000 });
             return { unoCompilerAvailable: result?.compiler?.configured === true, verification: result?.compiler?.verification || 'not-probed' };
         },
         async compile({ board, source }, { signal, onProgress } = {}) {
+            ensureScope();
             const ownerId = account.user?.id, sessionVersion = account.sessionVersion;
+            const epoch = privateEpoch;
             const current = () => {
                 aborted(signal);
-                if (account.user?.id !== ownerId || account.sessionVersion !== sessionVersion)
+                if (epoch !== privateEpoch || account.user?.id !== ownerId || account.sessionVersion !== sessionVersion)
                     throw failure('REQUEST_ABORTED', 'Phiên đăng nhập đã thay đổi. Hãy chuẩn bị lại chương trình trong tài khoản hiện tại.');
             };
             boardCheck(board); sourceCheck(source, board === 'arduino-uno-r3' ? 32768 : 20480); aborted(signal);
@@ -118,33 +140,41 @@ export function createHardwareController({ account = accountService, navigatorOb
                 if (prepared?.boardId !== board || typeof prepared.hex !== 'string') throw failure('HARDWARE_FIRMWARE_INVALID', 'Chương trình micro:bit trả về không đúng loại bo.');
                 return { ...prepared, board, sourceHash, origin: 'source' };
             }
+            const cached = firmwareCache.get(sourceHash);
+            if (cached && now() < cached.expiresAt) {
+                firmwareCache.delete(sourceHash); firmwareCache.set(sourceHash, cached);
+                onProgress?.({ phase: 'prepared', loaded: 1, total: 1, reused: true });
+                current();
+                return copyFirmware(cached.value);
+            }
+            firmwareCache.delete(sourceHash);
             const sample = await preparedSample(sourceHash, signal);
             current();
-            if (sample) { onProgress?.({ phase: 'prepared', loaded: 1, total: 1 }); return sample; }
+            if (sample) { onProgress?.({ phase: 'prepared', loaded: 1, total: 1 }); current(); return rememberFirmware(sample); }
             onProgress?.({ phase: 'warming', message: 'Đang khởi động bộ biên dịch. Nếu máy chủ đang ngủ, bước này có thể mất hơn một phút. Mã của bạn chưa được gửi để biên dịch.' });
             current();
-            let readiness;
-            try {
-                readiness = await account.request('/v1/hardware/prepare', { method: 'POST', signal, timeoutMs: 100000 });
-            } catch (error) {
-                current();
-                if (error?.status === 404)
-                    throw failure('HARDWARE_COMPILER_UPDATE_REQUIRED', 'Backend chưa có bước chuẩn bị bộ biên dịch mới. Quản trị viên cần cập nhật strobot-backend trên Render rồi thử lại; mã của bạn vẫn được giữ.');
-                throw error;
-            }
+            const readiness = await compilerReadiness.prepare({ signal });
             current();
             if (readiness?.ready !== true)
                 throw failure('HARDWARE_COMPILER_UNAVAILABLE', 'Máy chủ chưa xác nhận bộ biên dịch sẵn sàng. Mã của bạn chưa được gửi để biên dịch; hãy thử lại sau.');
             onProgress?.({ phase: 'compiling', message: 'Bộ biên dịch đã sẵn sàng. Đang biên dịch mã của bạn thành chương trình Arduino Uno; giữ trang này cho đến khi hoàn tất.' });
             current();
-            const result = await account.request('/v1/hardware/compile', { method: 'POST', body: { board, source }, signal, timeoutMs: 105000 });
+            let result;
+            try {
+                result = await account.request('/v1/hardware/compile', { method: 'POST', body: { board, source }, signal, timeoutMs: 105000 });
+            } catch (error) {
+                if (error?.status >= 500 || ['NETWORK_ERROR', 'REQUEST_ABORTED', 'HARDWARE_COMPILER_TIMEOUT',
+                    'HARDWARE_COMPILER_UNAVAILABLE', 'HARDWARE_COMPILER_BUSY'].includes(error?.code)) compilerReadiness.clear();
+                throw error;
+            }
             current();
             if (result?.board !== board || result.sourceHash !== sourceHash || typeof result.hex !== 'string' || result.hex.length > 262144)
                 throw failure('HARDWARE_FIRMWARE_INVALID', 'Máy chủ trả về chương trình không khớp mã hoặc loại bo.');
             const uno = await loadUno(); current();
             const image = uno.parseUnoHex(result.hex);
             onProgress?.({ phase: 'prepared', loaded: 1, total: 1 });
-            return { ...result, board, hex: image.hex, sourceHash, fileName: 'arduino-uno.hex', origin: 'source' };
+            current();
+            return rememberFirmware({ ...result, board, hex: image.hex, sourceHash, fileName: 'arduino-uno.hex', origin: 'source' });
         },
         async loadHex({ board, hex }, { signal, onProgress } = {}) {
             boardCheck(board); aborted(signal);
@@ -241,6 +271,7 @@ export function createHardwareController({ account = accountService, navigatorOb
             } catch { throw failure('HARDWARE_DEVICE_BUSY', 'Chưa đóng được kết nối thiết bị. Dừng chương trình khác hoặc rút cáp rồi kết nối lại.'); }
         },
         clearPrivateData() {
+            clearFirmware();
             for (const running of sessions.values()) running.control.abort();
             for (const dispose of connectionWatchers) dispose();
             microbitModule?.clearMicrobitUploadCache?.();

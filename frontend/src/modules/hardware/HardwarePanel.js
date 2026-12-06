@@ -110,7 +110,10 @@ export class HardwarePanel {
         const supportTools = element('div', undefined, 'hardware-support-tools'); supportTools.append(this.monitor, guide);
         body.append(this.scope, this.signIn, boardBar, workspace, feedback, supportTools);
         this.details.append(body); this.host.replaceChildren(this.details);
-        this.details.addEventListener('toggle', () => { if (this.details.open && this.canUse()) void this.loadStatus(); });
+        this.details.addEventListener('toggle', () => {
+            if (this.details.open && this.canUse()) { void this.loadStatus(); this.startWarmup(); }
+            else this.stopWarmup();
+        });
         this.board.addEventListener('change', () => this.changeBoard());
         this.source.addEventListener('input', () => this.sourceChanged());
         this.sourceFile.addEventListener('change', () => void this.importSource());
@@ -128,7 +131,7 @@ export class HardwarePanel {
         if (ownerChanged) this.drafts.clear();
         const previousTask = this.task, previousMonitor = this.monitorTask, previousConnection = this.connection;
         this.clearConnectionWatcher();
-        this.abortController?.abort(); this.monitorAbort?.abort(); this.epoch++;
+        this.abortController?.abort(); this.monitorAbort?.abort(); this.stopWarmup(); this.epoch++;
         if (ownerChanged) this.controller?.clearPrivateData?.();
         const epoch = this.epoch; this.connection = null; this.task = null; this.monitorTask = null; this.monitoring = false;
         this.context = { ...context }; this.options = options; this.ready = Boolean(supported && context?.ready && context.ownerId);
@@ -154,6 +157,15 @@ export class HardwarePanel {
         }
     }
     canUse() { return Boolean(this.ready && this.context?.ownerId && this.isCurrent(this.context)); }
+    stopWarmup() { this.warmupAbort?.abort(); this.warmupAbort = null; }
+    startWarmup() {
+        if (!this.details.open || !this.canUse() || this.board.value !== 'arduino-uno-r3' || !this.controller?.warmup || this.warmupAbort) return;
+        const controller = new AbortController(); this.warmupAbort = controller;
+        // Metadata only: no source, device permission or compiler job. A later
+        // explicit Prepare shares this bounded request. Failures do not replace
+        // editing/USB feedback; the explicit action can retry normally.
+        Promise.resolve().then(() => this.controller.warmup({ signal: controller.signal })).catch(() => {});
+    }
     capabilities() {
         try { return this.controller?.capabilities?.() || {}; } catch { return {}; }
     }
@@ -174,6 +186,7 @@ export class HardwarePanel {
     }
     changeBoard() {
         if (!this.canUse() || this.busy || this.monitoring) return;
+        this.stopWarmup(); this.startWarmup();
         this.invalidateFirmware(); this.stopMonitor();
         this.dirty = Boolean(this.source.value);
         const previous = this.connection; this.connection = null;

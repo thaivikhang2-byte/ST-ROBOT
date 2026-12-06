@@ -78,23 +78,30 @@ try {
   assert.equal(ledEffects.origin, 'source');
   assert.equal(ledEffects.sourceHash, createHash('sha256').update(ledEffectsSource).digest('hex'));
   assert.ok(parseUnoHex(ledEffects.hex).byteLength > 1500, 'the complete five-effect program must produce real Uno firmware');
+  const requestsBeforeReuse = requests.length, reuseStarted = performance.now();
+  const reused = await controller.compile({board: 'arduino-uno-r3', source: ledEffectsSource});
+  const reuseElapsedMs = Math.round(performance.now() - reuseStarted);
+  assert.equal(reused.hex, ledEffects.hex);
+  assert.equal(reused.sourceHash, ledEffects.sourceHash);
+  assert.equal(requests.length, requestsBeforeReuse, 'unchanged verified source reuses the current account/session firmware without another worker job');
   if (!slow) {
     await assert.rejects(controller.compile({board: 'arduino-uno-r3', source: source.replace('Serial.begin(9600);', 'Serial.NOT_A_FUNCTION(9600);')}),
       error => error.code === 'HARDWARE_COMPILE_FAILED');
     config.set('HARDWARE_COMPILER_SECRET', 'invalid-fixture-secret-not-a-real-credential');
+    controller.clearPrivateData();
     await assert.rejects(controller.compile({board: 'arduino-uno-r3', source}), error => error.code === 'HARDWARE_COMPILER_AUTH_FAILED');
   }
   assert.equal(deviceRequests, 0);
-  assert.equal(requests.length, slow ? 2 : 10); assert.ok(actorChecks >= (slow ? 3 : 8));
-  for (let index = 0; index < requests.length; index += 2) {
-    assert.equal(requests[index].path, '/v1/hardware/prepare');
-    assert.equal(requests[index + 1].path, '/v1/hardware/compile');
-  }
+  assert.deepEqual(requests.map(request => request.path), slow
+    ? ['/v1/hardware/prepare', '/v1/hardware/compile']
+    : ['/v1/hardware/prepare', '/v1/hardware/compile', '/v1/hardware/compile', '/v1/hardware/compile',
+      '/v1/hardware/compile', '/v1/hardware/prepare', '/v1/hardware/compile']);
+  assert.ok(actorChecks >= (slow ? 3 : 8));
   assert.equal(assetRequests.length, 1, 'only metadata manifest is fetched; no HEX download/import workaround');
   console.log(slow
     ? 'PASS slow Arduino pipeline: source-free readiness then the full five-effect LED program compiles at0.1CPU through the account gateway into exact-source Uno firmware within the bounded request; no HEX import or USB selection'
     : 'PASS real Arduino pipeline: source-free readiness precedes HC-SR04/9600, edited source and complete five-effect LED compilation; exact-source Uno firmware and explicit syntax/auth failures; no HEX import/download or USB selection');
-  console.log(JSON.stringify({mode: slow ? 'slow-0.1cpu' : 'standard', ledEffectsElapsedMs,
+  console.log(JSON.stringify({mode: slow ? 'slow-0.1cpu' : 'standard', ledEffectsElapsedMs, reuseElapsedMs,
     ledEffectsFirmwareBytes: parseUnoHex(ledEffects.hex).byteLength}));
 } finally {
   clearTimeout(end);
