@@ -236,8 +236,10 @@ export function attachAiAdminSetup(container, session = accountService) {
             'Lưu kết nối nhà cung cấp, chọn mô hình hỗ trợ gọi công cụ, rồi chủ động bật agent. Khóa chỉ gửi tới backend HTTPS để mã hóa; không lưu trong trình duyệt.'));
         const status = node('p', 'Đang đọc cấu hình trên server…', 'ai-admin-status');
         status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
-        const summary = node('div'), selectedSummary = node('p'), credentialList = node('section'), limitWarnings = node('div'), form = node('form'), fields = node('div', undefined, 'ai-admin-fields');
+        const summary = node('div'), selectedSummary = node('p'), credentialList = node('section'), imageReadiness = node('section'), limitWarnings = node('div'), form = node('form'), fields = node('div', undefined, 'ai-admin-fields');
         credentialList.setAttribute('aria-label', 'Các khóa API đã lưu');
+        imageReadiness.setAttribute('aria-label', 'Cấu hình gửi ảnh');
+        imageReadiness.id = 'ai-images';
         form.dataset.aiSetupForm = ''; form.method = 'post'; form.autocomplete = 'off';
         const field = (labelText, input) => {
             const wrap = node('div', undefined, 'field'), label = node('label', labelText, 'label');
@@ -278,21 +280,55 @@ export function attachAiAdminSetup(container, session = accountService) {
         const toggle = node('button', 'Bật agent', 'btn'); toggle.type = 'button';
         const actions = node('div', undefined, 'ai-admin-actions'); actions.append(save, discover, refresh, toggle);
         form.append(fields, limitsHint, suggestions, defaultLabel, visionLabel, visionHint, consentLabel, actions);
-        container.append(summary, credentialList, limitWarnings, form, status, node('p',
+        container.append(summary, credentialList, imageReadiness, limitWarnings, form, status, node('p',
             'Tra model chỉ gọi API metadata khi bạn bấm. Công cụ này không tự gửi câu hỏi thử hoặc kiểm tra khoản phí; nhà cung cấp có hạn mức riêng.', 'field-hint'));
         const spendingHost = node('section'); container.append(spendingHost);
         spendingCleanup = attachAiSpendingSetup(spendingHost, session, { canConfigure: canConfigureAi });
-        let snapshot = null, busy = false, endpointPristine = true, providerTouched = false;
+        let snapshot = null, busy = false, endpointPristine = true, providerTouched = false, selectedModelKey = '';
         const selected = () => snapshot?.vault?.providers?.find(item => item.id === provider.value);
         const readModelVision = () => {
             const stored = snapshot?.models?.find(item => item.provider_id === provider.value && item.model_id === model.value.trim());
             vision.checked = stored?.capabilities?.includes('vision') === true;
+            const modelKey = `${provider.value}:${stored?.model_id || ''}`;
+            if (stored && modelKey !== selectedModelKey) {
+                for (const [name, key] of [['maxInputTokens', 'max_input_tokens'], ['maxOutputTokens', 'max_output_tokens'], ['contextTokens', 'context_tokens']])
+                    if (Number.isSafeInteger(stored[key])) limitInputs[name].value = String(stored[key]);
+            }
+            if (modelKey !== selectedModelKey) defaultModel.checked = stored ? stored.is_default === true : true;
+            selectedModelKey = modelKey;
         };
         const showSavedModels = () => {
             const stored = snapshot?.models?.filter(item => item.provider_id === provider.value) || [];
             suggestions.replaceChildren(...stored.map(item => { const option = node('option'); option.value = item.model_id; return option; }));
-            if (!model.value.trim() && stored.length === 1) model.value = stored[0].model_id;
+            const preferred = stored.find(item => item.enabled && item.is_default) || (stored.length === 1 ? stored[0] : null);
+            if (!model.value.trim() && preferred) model.value = preferred.model_id;
             readModelVision();
+        };
+        const renderImageReadiness = () => {
+            imageReadiness.replaceChildren();
+            const models = (snapshot?.models || []).filter(item => item.provider_id === provider.value);
+            if (!models.length) return;
+            imageReadiness.append(node('h4', 'Gửi ảnh cho trợ lý'));
+            const declared = models.filter(item => item.enabled && item.capabilities?.includes('vision'));
+            imageReadiness.append(node('p', declared.length
+                ? 'Đã có model đang bật được khai báo đọc ảnh. Khả năng trả lời thực tế còn phụ thuộc endpoint, quyền truy cập và hạn mức nhà cung cấp.'
+                : 'Chưa có model đang bật được khai báo đọc ảnh. Chọn đúng model bên dưới để cấu hình; hệ thống không suy đoán khả năng đọc ảnh từ tên model.', 'field-hint'));
+            for (const stored of models) {
+                const row = node('div', undefined, 'ai-admin-actions');
+                const text = node('span', `${stored.model_id} · ${stored.enabled ? 'đang bật' : 'đang tắt'} · ${stored.capabilities?.includes('vision') ? 'đã khai báo đọc ảnh' : 'chưa khai báo đọc ảnh'}`);
+                text.style.overflowWrap = 'anywhere'; text.style.minWidth = '0';
+                const configure = node('button', 'Cấu hình đọc ảnh', 'btn'); configure.type = 'button';
+                configure.setAttribute('aria-label', `Cấu hình đọc ảnh cho ${stored.model_id}`);
+                configure.disabled = busy || !current();
+                configure.addEventListener('click', () => {
+                    if (busy || !current()) return;
+                    key.value = ''; consent.checked = false; model.value = stored.model_id; selectedModelKey = '';
+                    readModelVision();
+                    status.textContent = `Đã chọn ${stored.model_id} và giữ giới hạn token đã lưu. Kiểm tra nhà cung cấp hỗ trợ ảnh cho đúng ID này, đánh dấu Cho phép model này đọc ảnh rồi bấm Lưu kết nối / mô hình. Để trống API key để giữ khóa hiện có.`;
+                    vision.focus();
+                });
+                row.append(text, configure); imageReadiness.append(row);
+            }
         };
         const renderSelectedProvider = () => {
             const stored = selected();
@@ -336,6 +372,7 @@ export function attachAiAdminSetup(container, session = accountService) {
         const controls = () => {
             for (const input of form.querySelectorAll('input,select,button')) input.disabled = busy || !current();
             for (const button of credentialList.querySelectorAll('button')) button.disabled = busy || !current();
+            for (const button of imageReadiness.querySelectorAll('button')) button.disabled = busy || !current();
             save.disabled ||= !snapshot?.vault;
             discover.disabled ||= !selected()?.credentials?.some(item => item.enabled);
             toggle.textContent = snapshot?.settings?.enabled ? 'Tắt agent' : 'Bật agent';
@@ -344,12 +381,13 @@ export function attachAiAdminSetup(container, session = accountService) {
             refresh.disabled = busy || !current();
         };
         const changeProvider = () => {
-            key.value = ''; model.value = ''; consent.checked = false; vision.checked = false; suggestions.replaceChildren();
+            key.value = ''; model.value = ''; selectedModelKey = ''; consent.checked = false; vision.checked = false; suggestions.replaceChildren();
             for (const [name, input] of Object.entries(limitInputs)) input.value = String(AI_SETUP_DEFAULT_LIMITS[name]);
             endpointPristine = true;
             baseUrl.value = selected()?.endpoints?.[0]?.baseUrl || AI_SETUP_PROVIDERS[provider.value].baseUrl;
             renderSelectedProvider();
             renderCredentials();
+            renderImageReadiness();
             renderLimitWarnings();
             showSavedModels();
             controls();
@@ -370,6 +408,7 @@ export function attachAiAdminSetup(container, session = accountService) {
             if (endpointPristine) baseUrl.value = stored?.endpoints?.[0]?.baseUrl || AI_SETUP_PROVIDERS[provider.value].baseUrl;
             summary.append(selectedSummary); renderSelectedProvider();
             renderCredentials();
+            renderImageReadiness();
             renderLimitWarnings();
             showSavedModels();
             if (result.quota) summary.append(node('p', `Hạn mức mặc định: ${result.quota.daily_requests ?? result.quota.dailyRequests ?? '—'} lượt/ngày; ${result.quota.daily_tokens ?? result.quota.dailyTokens ?? '—'} token/ngày.`));
@@ -408,7 +447,9 @@ export function attachAiAdminSetup(container, session = accountService) {
                 const result = await client.saveConnection(input, { signal, onStep: text => { if (current()) status.textContent = text; } });
                 if (!current()) return;
                 consent.checked = false;
-                status.textContent = result.modelSaved ? 'Đã lưu kết nối và mô hình. Bạn có thể chủ động bật agent bên dưới.' : 'Đã lưu kết nối. Tra/nhập ID mô hình rồi lưu lại để đăng ký mô hình cho agent.';
+                status.textContent = result.modelSaved
+                    ? `Đã lưu kết nối và mô hình. ${input.supportsImages ? 'Đã lưu khai báo đọc ảnh cho model này; bạn có thể gửi lại ảnh trong Tự học.' : 'Model này chưa bật đọc ảnh. Muốn gửi ảnh, xác nhận hỗ trợ ảnh từ nhà cung cấp rồi bật Cho phép model này đọc ảnh và lưu lại.'}`
+                    : 'Đã lưu kết nối. Tra/nhập ID mô hình rồi lưu lại để đăng ký mô hình cho agent.';
                 await load(true);
             });
         });

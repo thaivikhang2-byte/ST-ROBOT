@@ -28,6 +28,7 @@ export class ProviderLeases {
     model: string,
     capability: string,
     reserved: number,
+    requiredCapabilities: readonly string[] = [],
   ): Promise<ProviderLease> {
     const vault = await this.vault.read(),
       provider = vault.providers.find((p) => p.id === providerId && p.enabled);
@@ -45,7 +46,9 @@ export class ProviderLeases {
           baseUrl.startsWith(approved.replace(/\/$/, '') + '/'),
       );
     const endpoints = provider.endpoints.filter(
-      (e) => e.enabled && e.capabilities.includes(capability) && isEndpointApproved(e.baseUrl),
+      (e) => e.enabled && e.capabilities.includes(capability)
+        && requiredCapabilities.every(required => e.capabilities.includes(required))
+        && isEndpointApproved(e.baseUrl),
     );
     const shared = vault.providers.filter((p) => p.accountGroup === provider.accountGroup);
     const limits: VaultLimits = {

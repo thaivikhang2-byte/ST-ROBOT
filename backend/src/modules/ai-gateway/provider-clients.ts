@@ -21,8 +21,8 @@ export class ProviderClients {
   available(provider: string) {
     return this.vault.available(provider);
   }
-  acquire(provider: string, model: string, capability: string, tokens: number) {
-    return this.leases.acquire(provider, model, capability, tokens);
+  acquire(provider: string, model: string, capability: string, tokens: number, requiredCapabilities: readonly string[] = []) {
+    return this.leases.acquire(provider, model, capability, tokens, requiredCapabilities);
   }
   finish(lease: ProviderLease, usage: AiUsage | null, error?: unknown) {
     return this.leases.finish(lease, usage, error);

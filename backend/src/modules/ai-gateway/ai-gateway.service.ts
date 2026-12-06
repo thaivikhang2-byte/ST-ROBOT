@@ -60,6 +60,8 @@ export class AiGatewayService {
         available: false,
         supportsImages: false,
         imageReason: 'gateway_disabled',
+        imageMessage: 'Trợ lý AI chưa được bật trên máy chủ. Ảnh chưa được gửi.',
+        imageSetup: { requiredAction: 'enable_gateway', canManage: user.permissions.includes('ai:manage') },
         code: 'gateway_disabled',
         message: 'Trợ lý AI chưa được bật trên máy chủ. Liên hệ quản trị viên để kiểm tra cấu hình.',
       };
@@ -70,30 +72,57 @@ export class AiGatewayService {
       (model) => model.capabilities.includes('chat') &&
         providers.some((provider) => provider.id === model.provider_id && provider.enabled && provider.configured),
     );
-    const supportsImages = this.configuredImageModels(models, providers).length > 0;
+    const imageConfiguration = await this.imageConfiguration(models, providers);
+    const supportsImages = imageConfiguration.models.length > 0;
+    const imageDetails = {
+      configured: { requiredAction: 'none', message: 'Đã có mô hình và kết nối được khai báo đọc ảnh. Khả năng trả lời còn phụ thuộc nhà cung cấp và hạn mức.' },
+      model_missing: { requiredAction: 'register_model', message: 'Chưa có mô hình trò chuyện được bật cho tài khoản này. Ảnh chưa được gửi.' },
+      no_vision_provider: { requiredAction: 'select_image_provider', message: 'Kết nối AI hiện tại chưa có bộ chuyển đổi ảnh được hỗ trợ. Quản trị viên cần cấu hình nhà cung cấp đọc ảnh.' },
+      vision_not_declared: { requiredAction: 'declare_vision', message: 'Chưa bật quyền đọc ảnh cho mô hình. Quản trị viên cần xác nhận đúng mô hình hỗ trợ ảnh rồi lưu khả năng đọc ảnh.' },
+      provider_not_configured: { requiredAction: 'configure_provider', message: 'Kết nối AI đọc ảnh chưa có khóa hoạt động. Quản trị viên cần kiểm tra kết nối đã lưu.' },
+      image_model_not_configured: { requiredAction: 'register_provider_model', message: 'Mô hình đọc ảnh chưa khớp danh sách mô hình của kết nối. Quản trị viên cần lưu lại đúng mô hình và nhà cung cấp.' },
+      image_endpoint_not_configured: { requiredAction: 'configure_image_endpoint', message: 'Kết nối đã lưu chưa cho phép gửi ảnh bằng khóa đang bật. Quản trị viên cần lưu lại cấu hình kết nối có hỗ trợ ảnh.' },
+    }[imageConfiguration.reason];
     return {
       available,
       supportsImages,
-      imageReason: supportsImages ? 'configured' : 'vision_model_not_configured',
+      imageReason: imageConfiguration.reason,
+      imageMessage: imageDetails.message,
+      imageSetup: { requiredAction: imageDetails.requiredAction, canManage: user.permissions.includes('ai:manage') },
       code: available ? 'configured' : 'provider_not_configured',
       message: available
         ? 'Trợ lý tài khoản đã có cấu hình. Khả năng trả lời còn phụ thuộc kết nối và hạn mức nhà cung cấp.'
         : 'Trợ lý tài khoản chưa có mô hình và nhà cung cấp được cấu hình đầy đủ. Liên hệ người quản lí để thiết lập.',
     };
   }
-  private configuredImageModels(models: Awaited<ReturnType<AiRegistryService['models']>>,
+  private async imageConfiguration(models: Awaited<ReturnType<AiRegistryService['models']>>,
     providers: Awaited<ReturnType<AiRegistryService['providers']>>) {
-    return models.flatMap(model => {
+    const chatModels = models.filter(model => model.capabilities.includes('chat'));
+    if (!chatModels.length) return { models: [], reason: 'model_missing' as const };
+    const imageProviders = chatModels.filter(model => providers.some(provider =>
+      provider.id === model.provider_id && provider.enabled && supportsInlineImages(provider.type)));
+    if (!imageProviders.length) return { models: [], reason: 'no_vision_provider' as const };
+    const declared = imageProviders.filter(model => model.capabilities.includes('vision'));
+    if (!declared.length) return { models: [], reason: 'vision_not_declared' as const };
+    const configured = declared.flatMap(model => {
       const provider = providers.find(row => row.id === model.provider_id && row.enabled && row.configured);
-      return model.capabilities.includes('chat') && model.capabilities.includes('vision')
-        && provider && supportsInlineImages(provider.type) ? [{ ...model, providerType: provider.type }] : [];
+      return provider ? [{ ...model, providerType: provider.type }] : [];
     });
+    if (!configured.length) return { models: [], reason: 'provider_not_configured' as const };
+    const routes = await this.registry.imageRouteReadiness(configured);
+    const ready = configured.filter(model => routes.get(model.id) === 'configured');
+    if (ready.length) return { models: ready, reason: 'configured' as const };
+    const reason = configured.some(model => routes.get(model.id) === 'image_endpoint_not_configured')
+      ? 'image_endpoint_not_configured' as const
+      : configured.some(model => routes.get(model.id) === 'image_model_not_configured')
+        ? 'image_model_not_configured' as const : 'provider_not_configured' as const;
+    return { models: [], reason };
   }
   /** Current authorized registry/configuration metadata, never a provider request. */
   async inlineImageModels(user: RequestUser) {
     await this.enabled();
     const [models, providers] = await Promise.all([this.registry.models(user), this.registry.providers()]);
-    return this.configuredImageModels(models, providers);
+    return (await this.imageConfiguration(models, providers)).models;
   }
   private adapter(model: AiModel & { providerType: string }): AiAdapter {
     if (model.providerType === 'openai') return this.openai;
@@ -432,6 +461,7 @@ export class AiGatewayService {
             currentModel.model_id,
             capability,
             tokens,
+            ...(effectiveDto.messages.some(message => message.images?.length) ? [['vision']] : []),
           );
           record = await this.quota.reserve(
             user,
@@ -630,6 +660,7 @@ export class AiGatewayService {
             currentModel.model_id,
             'streaming',
             tokens,
+            ...(effectiveDto.messages.some(message => message.images?.length) ? [['vision']] : []),
           );
           record = await this.quota.reserve(
             user,

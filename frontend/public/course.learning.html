@@ -562,7 +562,7 @@ window.addEventListener('DOMContentLoaded',initPage);
 </script>
 
 <script type="module">
-import { aiClient, AI_SERVICE_ORIGIN, AI_PROVIDER_CODES, AI_ACCOUNT_CODES } from '../src/services/AiService.js?v=managed-images-v2';
+import { aiClient, AI_SERVICE_ORIGIN, AI_PROVIDER_CODES, AI_ACCOUNT_CODES, AI_IMAGE_REASONS } from '../src/services/AiService.js?v=image-readiness-v3';
 import { buildTutorLearningContext } from '../src/services/TutorLearningContext.js?v=lab-embed-v3';
 import { createFloatingTutor } from '../src/modules/learning/FloatingTutor.js?v=workspace-v16';
 import { createTutorAttachments } from '../src/modules/learning/TutorAttachments.js?v=managed-images-v2';
@@ -604,6 +604,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     if (AI_PROVIDER_CODES.includes(error.providerCode)) report.providerCode = error.providerCode;
     if (AI_ACCOUNT_CODES.includes(error.backendCode)) report.backendCode = error.backendCode;
+    if (AI_IMAGE_REASONS.includes(error.imageReason)) report.imageReason = error.imageReason;
     if (Number.isInteger(error.catalogStatus) && error.catalogStatus >= 100 && error.catalogStatus <= 599) report.catalogStatus = error.catalogStatus;
     if (['ok', 'http_error', 'invalid_response', 'timeout', 'network_error'].includes(error.catalogResult)) report.catalogResult = error.catalogResult;
     if (Number.isInteger(error.candidateCount) && error.candidateCount >= 0 && error.candidateCount <= 3) report.candidateCount = error.candidateCount;
@@ -623,7 +624,13 @@ window.addEventListener('DOMContentLoaded', () => {
       try { await navigator.clipboard.writeText(text.textContent); copy.textContent = 'Đã sao chép'; }
       catch { copy.textContent = 'Chọn và sao chép nội dung bên dưới'; text.focus(); }
     });
-    detail.append(heading, copy, text); diagnosticHost.append(detail); diagnosticHost.hidden = false;
+    detail.append(heading, copy, text);
+    if (error.canManageImageSetup === true) {
+      const setup = document.createElement('a'); setup.textContent = 'Mở Cấu hình đọc ảnh';
+      setup.href = 'account.html#ai-images'; setup.target = '_blank'; setup.rel = 'noopener';
+      diagnosticHost.append(setup);
+    }
+    diagnosticHost.append(detail); diagnosticHost.hidden = false;
   }
   function clear() {
     generation++; active?.abort(); active = null; history = [];

@@ -88,6 +88,35 @@ export class AiRegistryService {
       take: 100,
     });
   }
+  /** Local encrypted routing metadata only; does not reserve quota or contact a provider. */
+  async imageRouteReadiness(models: Array<Pick<AiModel, 'id' | 'provider_id' | 'model_id'>>) {
+    type Reason = 'configured' | 'provider_not_configured' | 'image_model_not_configured' | 'image_endpoint_not_configured';
+    const result = new Map<string, Reason>();
+    let vault;
+    try { vault = await this.vault.read(); }
+    catch {
+      models.forEach(model => result.set(model.id, 'provider_not_configured'));
+      return result;
+    }
+    for (const model of models) {
+      const provider = vault.providers.find(row => row.id === model.provider_id && row.enabled);
+      if (!provider || !provider.credentials.some(row => row.enabled)) {
+        result.set(model.id, 'provider_not_configured');
+        continue;
+      }
+      if (!provider.models.includes(model.model_id)) {
+        result.set(model.id, 'image_model_not_configured');
+        continue;
+      }
+      const endpoint = provider.endpoints.some(row => row.enabled
+        && row.capabilities.includes('chat') && row.capabilities.includes('vision')
+        && this.vault.config.allowedEndpoints.some(approved => row.baseUrl === approved
+          || row.baseUrl.startsWith(approved.replace(/\/$/, '') + '/'))
+        && provider.credentials.some(credential => credential.enabled && credential.endpointIds.includes(row.id)));
+      result.set(model.id, endpoint ? 'configured' : 'image_endpoint_not_configured');
+    }
+    return result;
+  }
   async select(
     user: RequestUser,
     capability: string,

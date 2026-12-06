@@ -112,6 +112,39 @@ describe('Provider credential admission failure classification', () => {
   });
 });
 
+describe('Image endpoint capability admission', () => {
+  function setup() {
+    const provider = providerFixture('fixture-provider', ['good']);
+    provider.endpoints.push({ ...provider.endpoints[0], id: 'images', capabilities: ['chat', 'vision'] });
+    provider.credentials[0].endpointIds.push('images');
+    const client = { eval: jest.fn().mockResolvedValue(1) };
+    const service = new ProviderLeases(vaultFixture(provider) as never, { getClient: () => client } as never);
+    return { provider, client, service };
+  }
+  it('does not choose the first text-only endpoint for an image request', async () => {
+    const { service, client } = setup();
+    const lease = await service.acquire('fixture-provider', 'fixture-model', 'chat', 10, ['vision']);
+    expect(lease.endpoint.id).toBe('images');
+    expect(client.eval).toHaveBeenCalledTimes(1);
+  });
+  it('never reserves quota or falls back to a text endpoint when the image endpoint is disabled or unlinked', async () => {
+    for (const blocked of ['disabled', 'unlinked', 'unapproved']) {
+      const { provider, service, client } = setup();
+      if (blocked === 'disabled') provider.endpoints[1].enabled = false;
+      if (blocked === 'unlinked') provider.credentials[0].endpointIds = ['official'];
+      if (blocked === 'unapproved') provider.endpoints[1].baseUrl = 'https://unapproved.fixture.invalid/v1';
+      await expect(service.acquire('fixture-provider', 'fixture-model', 'chat', 10, ['vision']))
+        .rejects.toMatchObject({ code: ErrorCode.AI_PROVIDER_UNAVAILABLE });
+      expect(client.eval).not.toHaveBeenCalled();
+    }
+  });
+  it('retains text-only endpoint admission for ordinary text requests', async () => {
+    const { service } = setup();
+    const lease = await service.acquire('fixture-provider', 'fixture-model', 'chat', 10);
+    expect(lease.endpoint.id).toBe('official');
+  });
+});
+
 // Opt-in real Lua regression. Only an explicitly selected loopback test Redis
 // may be used; each test owns a random key namespace and never flushes a DB.
 const redisTestUrl = process.env.STROBOT_TEST_REDIS_URL;

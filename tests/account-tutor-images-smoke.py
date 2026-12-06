@@ -24,7 +24,8 @@ with sync_playwright() as pw:
             assert r.request.method=='GET'
             calls.append({'path':parsed.path,'method':'GET'})
             r.fulfill(status=200,headers=cors,content_type='application/json',body=json.dumps({'success':True,'data':{
-                'available':True,'supportsImages':mode['vision'],'economyEnabled':True,'spendingEnabled':True}}))
+                'available':True,'supportsImages':mode['vision'],'imageReason':'configured' if mode['vision'] else 'vision_not_declared',
+                'economyEnabled':True,'spendingEnabled':True}}))
         elif parsed.path.endswith('/v1/ai/agent/chat'):
             if r.request.method=='OPTIONS':r.fulfill(status=204,headers=cors,body='');return
             body=r.request.post_data_json;calls.append({'path':parsed.path,'method':r.request.method,'body':body})
@@ -42,7 +43,8 @@ with sync_playwright() as pw:
         page.goto(base+'/frontend/public/course.learning.html?course=arduino&lesson=distance&view=lab&lab=wokwi',wait_until='domcontentloaded')
         page.wait_for_function('typeof __openWorkspace==="function"');page.evaluate('__openWorkspace("image-owner")');page.wait_for_function('workspaceReady===true')
         page.evaluate('''async()=>{const {accountService}=await import(new URL('../src/services/AccountService.js',location.href));
-          accountService._user={id:'image-owner'};accountService._accessToken='fixture-only';accountService._warmup=null;}''')
+          accountService._user={id:'image-owner',isEmailVerified:true,permissions:['ai:manage'],roles:[{group:'MANAGER',scopeType:'SYSTEM'}]};
+          accountService._accessToken='fixture-only';accountService._warmup=null;}''')
         page.locator('#tutorLauncher').click()
         raw=page.evaluate('''()=>{const c=document.createElement('canvas');c.width=2000;c.height=1100;
           const x=c.getContext('2d');x.fillStyle='white';x.fillRect(0,0,c.width,c.height);x.fillStyle='black';x.font='40px sans-serif';
@@ -68,11 +70,23 @@ with sync_playwright() as pw:
         page.locator('#tutorImageInput').set_input_files({'name':'sensor.png','mimeType':'image/png','buffer':base64.b64decode(raw)})
         expect(page.locator('#tutorAttachments figure')).to_have_count(1)
         page.locator('#tutorQuestion').fill('Câu hỏi ảnh được giữ khi chưa có model');page.locator('#tutorSend').click()
-        expect(page.locator('#tutorStatus')).to_contain_text('chưa được cấu hình đọc ảnh')
+        expect(page.locator('#tutorStatus')).to_contain_text('chưa được bật khả năng đọc ảnh')
+        expect(page.locator('#tutorErrorDetails')).to_contain_text('vision_not_declared')
+        expect(page.locator('#tutorErrorDetails')).not_to_contain_text('backendCode')
+        setup=page.locator('#tutorErrorDetails a')
+        expect(setup).to_have_attribute('href','account.html#ai-images')
+        expect(setup).to_have_attribute('target','_blank')
         expect(page.locator('#tutorAttachments figure')).to_have_count(1)
         expect(page.locator('#tutorQuestion')).to_have_value('Câu hỏi ảnh được giữ khi chưa có model')
         assert len([x for x in calls if x['method']=='POST'])==2
+        # The next explicit send sees the repaired declaration. Retained image
+        # bytes reach the account route once; metadata itself sends no image.
+        mode['vision']=True
+        page.locator('#tutorSend').click()
+        expect(page.locator('#tutorAttachments figure')).to_have_count(0)
+        assert len([x for x in calls if x['method']=='POST'])==3
+        assert len([x for x in calls if x['method']=='GET'])==3
         page.set_viewport_size({'width':390,'height':844});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
         assert not errors,errors
-        print('PASS managed image UI: real JPEG preparation, 512KiB cap, account vision with economy/spending, no legacy request/history replay, unsupported model retains draft and mobile layout')
+        print('PASS managed image UI: bounded JPEG, exact readiness reason, admin repair link, retained draft and successful resend, no paid probes or legacy fallback, mobile layout')
     finally:browser.close()

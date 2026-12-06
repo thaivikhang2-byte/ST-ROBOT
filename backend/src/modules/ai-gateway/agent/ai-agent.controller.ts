@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -105,6 +106,7 @@ export class AiAgentController {
   }
 
   @Get('status')
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Check local agent configuration without calling a paid provider' })
   async status(@CurrentUser() user: RequestUser, @Query() query: AgentModeQueryDto) {
     return this.agents.configurationStatus(user, query.mode);

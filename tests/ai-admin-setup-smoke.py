@@ -76,8 +76,10 @@ attachAiAdminSetup(document.querySelector('#setup'),session);
         expect(form.locator('[name="apiKey"]')).to_have_attribute('type', 'password')
         expect(form.locator('[name="apiKey"]')).to_have_attribute('autocomplete', 'new-password')
         expect(form.locator('[name="modelId"]')).to_have_attribute('autocomplete', 'off')
-        for name, value in [('maxInputTokens', '32768'), ('maxOutputTokens', '2048'), ('contextTokens', '65536')]:
+        for name, value in [('maxInputTokens', '6000'), ('maxOutputTokens', '2048'), ('contextTokens', '8192')]:
             expect(form.locator('[name="' + name + '"]')).to_have_value(value)
+        expect(page.get_by_role('region', name='Cấu hình gửi ảnh')).to_contain_text('Chưa có model đang bật được khai báo đọc ảnh')
+        expect(form.locator('[name="supportsImages"]')).not_to_be_checked()
         expect(page.locator('#setup')).to_contain_text('cửa sổ ngữ cảnh ít nhất 65.536')
         expect(page.locator('#setup')).to_contain_text('đang lưu giới hạn đầu vào 6000')
         assert page.evaluate('fake.calls.every(call=>!call.path.includes("/providers/"))')
@@ -178,13 +180,39 @@ attachAiAdminSetup(document.querySelector('#setup'),session);
         assert 'learning_get_lab_platforms' in model_body['allowedTools']
         assert [model_body['maxInputTokens'], model_body['maxOutputTokens'], model_body['contextTokens']] == [6000, 1200, 8192]
 
+        # Repair image metadata for the exact saved model. Loading its form must
+        # restore its real token limits, keep saved keys, and require explicit vision opt-in.
+        form.locator('[name="maxInputTokens"]').fill('9999')
+        form.locator('[name="apiKey"]').fill(secret)
+        page.get_by_role('button', name='Cấu hình đọc ảnh cho fixture-model', exact=True).click()
+        expect(form.locator('[name="modelId"]')).to_have_value('fixture-model')
+        expect(form.locator('[name="apiKey"]')).to_have_value('')
+        expect(form.locator('[name="supportsImages"]')).not_to_be_checked()
+        for name, value in [('maxInputTokens', '6000'), ('maxOutputTokens', '1200'), ('contextTokens', '8192')]:
+            expect(form.locator('[name="' + name + '"]')).to_have_value(value)
+        expect(page.locator('.ai-admin-status')).to_contain_text('giữ giới hạn token đã lưu')
+        form.locator('[name="supportsImages"]').check()
+        form.locator('input[type="checkbox"][required]').check()
+        form.get_by_role('button', name='Lưu kết nối / mô hình', exact=True).click()
+        expect(page.locator('.ai-admin-status')).to_contain_text('Đã lưu khai báo đọc ảnh')
+        patches = page.evaluate('fake.calls.filter(call=>call.path==="/v1/admin/ai/models/fixture-model-record"&&call.method==="PATCH")')
+        assert 'vision' in patches[-1]['body']['capabilities']
+        assert [patches[-1]['body']['maxInputTokens'], patches[-1]['body']['maxOutputTokens'], patches[-1]['body']['contextTokens']] == [6000, 1200, 8192]
+        assert page.evaluate('fake.state.credentials') == 1
+        assert page.evaluate('fake.state.models[0]') == old_model
+        expect(page.get_by_role('region', name='Cấu hình gửi ảnh')).to_contain_text('Đã có model đang bật được khai báo đọc ảnh')
+        form.locator('[name="providerId"]').select_option('woku')
+        form.locator('[name="providerId"]').select_option('gemini')
+        expect(form.locator('[name="modelId"]')).to_have_value('fixture-model')
+        expect(form.locator('[name="supportsImages"]')).to_be_checked()
+
         # Explicitly changing the visible values updates the same stored model.
         for name, value in [('maxInputTokens', '32768'), ('maxOutputTokens', '2048'), ('contextTokens', '65536')]:
             form.locator('[name="' + name + '"]').fill(value)
         form.locator('input[type="checkbox"][required]').check()
         form.get_by_role('button', name='Lưu kết nối / mô hình', exact=True).click()
         expect(page.locator('.ai-admin-status')).to_contain_text('Đã lưu kết nối và mô hình')
-        model_patch = page.evaluate('fake.calls.find(call=>call.path==="/v1/admin/ai/models/fixture-model-record"&&call.method==="PATCH").body')
+        model_patch = page.evaluate('fake.calls.filter(call=>call.path==="/v1/admin/ai/models/fixture-model-record"&&call.method==="PATCH").at(-1).body')
         assert [model_patch['maxInputTokens'], model_patch['maxOutputTokens'], model_patch['contextTokens']] == [32768, 2048, 65536]
         assert page.evaluate('fake.state.models[0]') == old_model, 'A different old model must never be auto-updated'
         writes_before_refresh = page.evaluate('fake.calls.filter(call=>call.method!=="GET").length')
@@ -232,7 +260,7 @@ attachAiAdminSetup(document.querySelector('#setup'),session);
         assert page.evaluate('fake.state.vault.providers[0].credentials.length') == 1
         assert not errors, errors
         browser.close()
-    print('PASS AI setup UI: metadata-only load, model limits, per-key confirmed CAS deletion, cancellation, encrypted key routing, activation, mobile and revoked-authority guards')
+    print('PASS AI setup UI: explicit image configuration for the exact model, stored-limit preservation, metadata-only load, scoped key deletion, session guards, activation and mobile layout')
 
 
 if __name__ == '__main__':

@@ -18,6 +18,10 @@ export const AI_ACCOUNT_CODES = Object.freeze(['FEATURE_DISABLED', 'AI_MODEL_UNA
     'AI_CONTENT_FILTERED', 'AI_CIRCUIT_OPEN', 'AI_TIMEOUT', 'AI_CANCELLED',
     'AI_UPSTREAM_ERROR', 'AI_GATEWAY_ERROR', 'SERVICE_UNAVAILABLE', 'INTERNAL_ERROR']);
 const accountCodes = new Set(AI_ACCOUNT_CODES);
+export const AI_IMAGE_REASONS = Object.freeze(['gateway_disabled', 'model_missing', 'no_vision_provider',
+    'vision_not_declared', 'provider_not_configured', 'image_model_not_configured',
+    'image_endpoint_not_configured', 'vision_model_not_configured', 'status_schema_missing']);
+const imageReasons = new Set(AI_IMAGE_REASONS);
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
 const MANAGED_IMAGE_BYTES = 512 * 1024;
@@ -56,6 +60,8 @@ export class AiRequestError extends Error {
         if (Number.isInteger(details.upstreamStatus) && details.upstreamStatus >= 400 && details.upstreamStatus <= 599) this.upstreamStatus = details.upstreamStatus;
         if (providerCodes.has(details.providerCode)) this.providerCode = details.providerCode;
         if (accountCodes.has(details.backendCode)) this.backendCode = details.backendCode;
+        if (imageReasons.has(details.imageReason)) this.imageReason = details.imageReason;
+        if (details.canManageImageSetup === true) this.canManageImageSetup = true;
         if (typeof details.requestId === 'string' && uuid.test(details.requestId)) this.requestId = details.requestId;
         if (Number.isInteger(details.catalogStatus) && details.catalogStatus >= 100 && details.catalogStatus <= 599) this.catalogStatus = details.catalogStatus;
         if (['ok', 'http_error', 'invalid_response', 'timeout', 'network_error'].includes(details.catalogResult)) this.catalogResult = details.catalogResult;
@@ -71,6 +77,40 @@ export class AiRequestError extends Error {
             } catch { /* Invalid endpoints are not diagnostic output. */ }
         }
     }
+}
+
+function imageConfigurationError(policy, endpoint, account) {
+    const canManage = account.sessionOffline !== true && account.user?.isActive !== false
+        && account.user?.isEmailVerified === true && account.user.permissions?.includes('ai:manage')
+        && account.user.roles?.some(role => role.group === 'MANAGER' && role.scopeType === 'SYSTEM');
+    // A missing status field means an older/incompatible server, not proof that
+    // its selected model cannot read images. Never invent a backend error code
+    // from a successful metadata response.
+    if (typeof policy?.supportsImages !== 'boolean') return new AiRequestError(
+        'Máy chủ chưa cung cấp trạng thái đọc ảnh. Cần cập nhật backend để gửi ảnh bằng tài khoản. Ảnh và câu hỏi được giữ lại.', {
+            code: 'AI_STARTUP_RESPONSE', stage: 'startup', imageReason: 'status_schema_missing',
+            retryable: false, api: endpoint, canManageImageSetup: canManage,
+        });
+    const reason = imageReasons.has(policy.imageReason) ? policy.imageReason : 'vision_model_not_configured';
+    const messages = {
+        gateway_disabled: 'Trợ lý AI đang tắt trên máy chủ.',
+        model_missing: 'Chưa có model AI được bật cho tài khoản này.',
+        no_vision_provider: 'Kết nối AI hiện tại chưa có giao thức gửi ảnh phù hợp.',
+        vision_not_declared: 'Model đã lưu chưa được bật khả năng đọc ảnh.',
+        provider_not_configured: 'Kết nối AI chưa có khóa được bật trong cấu hình.',
+        image_model_not_configured: 'Model đọc ảnh chưa được liên kết đầy đủ với kết nối AI.',
+        image_endpoint_not_configured: 'Đường kết nối của model chưa được cấu hình nhận ảnh.',
+        vision_model_not_configured: 'Model hiện tại chưa được cấu hình đọc ảnh.',
+    };
+    const action = canManage
+        ? reason === 'vision_not_declared' || reason === 'vision_model_not_configured'
+            ? 'Mở Cấu hình đọc ảnh, chọn đúng model, xác nhận nhà cung cấp hỗ trợ ảnh rồi lưu.'
+            : 'Mở Cấu hình đọc ảnh để kiểm tra model và kết nối đã lưu.'
+        : 'Hãy báo quản trị viên kiểm tra cấu hình đọc ảnh của hệ thống.';
+    return new AiRequestError(`${messages[reason] || messages.vision_model_not_configured} ${action} Ảnh và câu hỏi được giữ lại.`, {
+        code: reason === 'gateway_disabled' || reason === 'provider_not_configured' ? 'AI_UNAVAILABLE' : 'AI_IMAGE_UNSUPPORTED',
+        imageReason: reason, stage: 'startup', retryable: false, api: endpoint, canManageImageSetup: canManage,
+    });
 }
 
 const cancelled = () => new DOMException('Request cancelled', 'AbortError');
@@ -289,11 +329,7 @@ export function createAiClient({ fetchImpl = (...args) => globalThis.fetch(...ar
                 });
             }
             if (signal?.aborted || account.user?.id !== ownerId || account.sessionVersion !== sessionVersion) throw cancelled();
-            if (policy?.supportsImages !== true)
-                throw new AiRequestError('Model hiện tại chưa được cấu hình đọc ảnh. Quản trị viên chọn model hỗ trợ ảnh, bật khả năng đọc ảnh rồi lưu. Ảnh chưa được gửi.', {
-                    code: 'AI_IMAGE_UNSUPPORTED', backendCode: 'AI_CAPABILITY_UNSUPPORTED',
-                    stage: 'startup', retryable: false, api: endpoint
-                });
+            if (policy?.supportsImages !== true) throw imageConfigurationError(policy, endpoint, account);
             // Attachments stay on the authenticated quota/spending path, including
             // economy mode. Never route private images to legacy public chat.
             return accountReply(path, payload, { ...options, images });

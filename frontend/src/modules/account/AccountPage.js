@@ -2,7 +2,7 @@ import { accountService, ACCOUNT_CONNECTION_EVENT } from '../../services/Account
 import { learnerSync } from '../../services/LearnerSyncService.js';
 import { attachAgentPanel } from './AgentPanel.js';
 import { workspaceAccess, canUpdateStudentStatus, canApproveStudent, readLearningDashboard } from './LearningDashboard.js?v=lab-paths-v1';
-import { attachAiAdminSetup, canConfigureAi } from './AiAdminSetup.js?v=managed-images-v2';
+import { attachAiAdminSetup, canConfigureAi } from './AiAdminSetup.js?v=image-readiness-v3';
 
 const node = (tag, text, className) => {
     const element = document.createElement(tag);
@@ -219,6 +219,7 @@ export class AccountPage {
         for (const type of ['strobot:learner-scope-changed', 'strobot:learner-data-updated']) document.addEventListener(type, () => this.renderLearningDashboard());
         for (const button of this.root.querySelectorAll('[data-workspace-view]')) button.addEventListener('click', () => this.selectWorkspace(button.dataset.workspaceView));
         accountService.subscribe(user => this.renderUser(user));
+        globalThis.window?.addEventListener('hashchange', () => { this.imageSettingsScope = ''; this.openImageSettings(); });
         for (const selector of ['#account-agent-details', '#account-ai-settings-details'])
             this.$(selector).addEventListener('toggle', () => this.renderOptionalPanels());
         this.$('#account-enrollments').addEventListener('toggle', () => { if (this.enrollmentsVisible(accountService.user)) this.renderEnrollments(accountService.user); });
@@ -354,6 +355,19 @@ export class AccountPage {
         if (this.workspaceOwner !== user.id) { this.workspaceView = access.management ? 'management' : 'learning'; this.managementMode = access.manager ? 'users' : 'courses'; this.managementLoadedKey = ''; }
         this.workspaceOwner = user.id;
         this.selectWorkspace(this.workspaceView);
+        this.openImageSettings();
+    }
+    openImageSettings() {
+        const user = accountService.user;
+        if (globalThis.location?.hash !== '#ai-images' || !canConfigureAi(user, accountService.sessionOffline)) return;
+        const scope = `${user.id}:${accountService.sessionVersion}`;
+        if (this.imageSettingsScope === scope) return;
+        this.imageSettingsScope = scope;
+        this.selectWorkspace('settings');
+        const details = this.$('#account-ai-settings-details');
+        details.open = true;
+        this.renderOptionalPanels();
+        details.scrollIntoView({ block: 'start' });
     }
     scopeKey(user) {
         return JSON.stringify([user?.id || null, accountService.sessionVersion, Boolean(accountService.sessionOffline),

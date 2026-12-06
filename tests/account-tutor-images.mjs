@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createAiClient } from '../frontend/src/services/AiService.js';
+import { createAiClient, AiRequestError } from '../frontend/src/services/AiService.js';
 
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0V8AAAAASUVORK5CYII=';
 const image={dataUrl:'data:image/png;base64,'+png};
@@ -29,10 +29,45 @@ function fixture(status={supportsImages:true,economyEnabled:true,spendingEnabled
     assert.equal(calls.length,3);assert.equal(calls[2].options.body.conversationId,conversation);
     assert.ok(!Object.hasOwn(calls[2].options.body,'images'),'Prior image bytes are not replayed on a text turn');
 }
-for(const policy of [{supportsImages:false,economyEnabled:false,spendingEnabled:false},{economyEnabled:true,spendingEnabled:true},null]) {
+for(const policy of [{supportsImages:false,economyEnabled:false,spendingEnabled:false},
+    {supportsImages:false,imageReason:'vision_not_declared'},
+    {supportsImages:false,imageReason:'image_endpoint_not_configured'}]) {
     const {client,calls}=fixture(policy);
-    await assert.rejects(client.requestReply('/api/tutor',payload),e=>e.code==='AI_IMAGE_UNSUPPORTED'&&!e.retryable);
+    await assert.rejects(client.requestReply('/api/tutor',payload),e=>e.code==='AI_IMAGE_UNSUPPORTED'&&!e.retryable
+        && e.imageReason===(policy.imageReason||'vision_model_not_configured') && !Object.hasOwn(e,'backendCode'));
     assert.equal(calls.length,1);assert.equal(calls[0].options.body,undefined);
+}
+for(const policy of [{economyEnabled:true,spendingEnabled:true},null,{supportsImages:'true'}]) {
+    const {client,calls}=fixture(policy);
+    await assert.rejects(client.requestReply('/api/tutor',payload),e=>e.code==='AI_STARTUP_RESPONSE'
+        && e.imageReason==='status_schema_missing'&&!Object.hasOwn(e,'backendCode'));
+    assert.equal(calls.length,1,'An older status schema never triggers a paid photo attempt');
+}
+for(const reason of ['gateway_disabled','provider_not_configured']) {
+    const {client,calls}=fixture({supportsImages:false,imageReason:reason});
+    await assert.rejects(client.requestReply('/api/tutor',payload),e=>e.code==='AI_UNAVAILABLE'&&e.imageReason===reason);
+    assert.equal(calls.length,1);
+}
+{
+    const policy={supportsImages:false,imageReason:'vision_not_declared'};
+    const {account,client,calls}=fixture(policy);
+    Object.assign(account.user,{isEmailVerified:true,permissions:['ai:manage'],roles:[{group:'MANAGER',scopeType:'SYSTEM'}]});
+    await assert.rejects(client.requestReply('/api/tutor',payload),e=>e.canManageImageSetup===true
+        &&e.message.includes('Mở Cấu hình đọc ảnh')&&!Object.hasOwn(e,'backendCode'));
+    // A saved admin repair is seen on the next explicit send without a page
+    // reload, a probe image, a duplicate POST or a public-chat fallback.
+    policy.supportsImages=true;policy.imageReason='configured';
+    assert.equal(await client.requestReply('/api/tutor',payload),'Đã đọc ảnh');
+    assert.deepEqual(calls.map(x=>x.path),['/v1/ai/agent/status?mode=EDUCATIONAL',
+        '/v1/ai/agent/status?mode=EDUCATIONAL','/v1/ai/agent/chat']);
+    assert.deepEqual(calls[2].options.body.images,[{mimeType:'image/png',dataBase64:png}]);
+}
+{
+    const {account,client}=fixture({supportsImages:false,imageReason:'vision_not_declared',imageSetup:{canManage:true}});
+    account.user.permissions=['ai:manage'];account.user.roles=[];
+    await assert.rejects(client.requestReply('/api/tutor',payload),e=>!e.canManageImageSetup&&e.message.includes('báo quản trị viên'));
+    const error=new AiRequestError('fixed',{imageReason:'secret=must-not-leave'});
+    assert(!Object.hasOwn(error,'imageReason'),'Only fixed non-sensitive reasons enter copied reports');
 }
 for(const images of [null,{},[{}],[{dataUrl:'https://private.test/secret.png'}],[{dataUrl:'data:image/svg+xml;base64,AAAA'}],
     [{dataUrl:'data:image/png;base64,AAAA'}],[image,image,image]]) {

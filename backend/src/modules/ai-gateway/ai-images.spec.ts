@@ -75,7 +75,7 @@ describe('Bounded authenticated inline images', () => {
     expect(geminiCreate.mock.calls[0][0].contents[0].parts[1]).toEqual({ inlineData: { mimeType: 'image/png', data: image.dataBase64 } });
   });
 
-  const model = { id: 'vision-model', provider_id: 'woku', providerType: 'openai-compatible',
+  const model = { id: 'vision-model', model_id: 'configured-vision-model', provider_id: 'woku', providerType: 'openai-compatible',
     capabilities: ['chat', 'vision'], allowed_tools: [], max_input_tokens: 32768, max_output_tokens: 1024, context_tokens: 65536 };
   function gateway(registry = {}): AiGatewayService {
     return new AiGatewayService({ featureFlag: { findUnique: async () => ({ is_enabled: true }) } } as never,
@@ -108,7 +108,7 @@ describe('Bounded authenticated inline images', () => {
     const registry = { models: jest.fn().mockResolvedValue([
       model, { ...model, id: 'text', capabilities: ['chat'] }, { ...model, id: 'unconfigured', provider_id: 'missing' },
       { ...model, id: 'workers', provider_id: 'workers' },
-    ]), providers: jest.fn().mockResolvedValue([
+    ]), imageRouteReadiness: jest.fn().mockResolvedValue(new Map([[model.id, 'configured']])), providers: jest.fn().mockResolvedValue([
       { id: 'woku', type: 'openai-compatible', enabled: true, configured: true },
       { id: 'missing', type: 'openai-compatible', enabled: true, configured: false },
       { id: 'workers', type: 'workers-ai', enabled: true, configured: true },
@@ -117,6 +117,44 @@ describe('Bounded authenticated inline images', () => {
     await expect(service.inlineImageModels(user)).resolves.toEqual([model]);
     await expect(service.configurationStatus(user)).resolves.toMatchObject({ available: true, supportsImages: true, imageReason: 'configured' });
     registry.models.mockResolvedValue([{ ...model, capabilities: ['chat'] }]);
-    await expect(service.configurationStatus(user)).resolves.toMatchObject({ supportsImages: false, imageReason: 'vision_model_not_configured' });
+    await expect(service.configurationStatus(user)).resolves.toMatchObject({ supportsImages: false, imageReason: 'vision_not_declared',
+      imageSetup: { requiredAction: 'declare_vision', canManage: false } });
+  });
+
+  it.each([
+    ['model_missing', [], [{ id: 'woku', type: 'openai-compatible', enabled: true, configured: true }], 'configured', 'register_model'],
+    ['no_vision_provider', [model], [{ id: 'woku', type: 'workers-ai', enabled: true, configured: true }], 'configured', 'select_image_provider'],
+    ['vision_not_declared', [{ ...model, capabilities: ['chat'] }], [{ id: 'woku', type: 'openai-compatible', enabled: true, configured: true }], 'configured', 'declare_vision'],
+    ['provider_not_configured', [model], [{ id: 'woku', type: 'openai-compatible', enabled: true, configured: false }], 'configured', 'configure_provider'],
+    ['image_model_not_configured', [model], [{ id: 'woku', type: 'openai-compatible', enabled: true, configured: true }], 'image_model_not_configured', 'register_provider_model'],
+    ['image_endpoint_not_configured', [model], [{ id: 'woku', type: 'openai-compatible', enabled: true, configured: true }], 'image_endpoint_not_configured', 'configure_image_endpoint'],
+  ])('reports %s accurately without exposing routing identifiers or sending a provider request', async (reason, models, providers, routeReason, action) => {
+    const registry = { models: jest.fn().mockResolvedValue(models), providers: jest.fn().mockResolvedValue(providers),
+      imageRouteReadiness: jest.fn().mockResolvedValue(new Map([[model.id, routeReason]])) };
+    const service = gateway(registry);
+    const result = await service.configurationStatus(user);
+    expect(result).toMatchObject({ supportsImages: false, imageReason: reason,
+      imageSetup: { requiredAction: action, canManage: false } });
+    expect(result.imageMessage).toBeTruthy();
+    expect(JSON.stringify(result)).not.toContain(model.id);
+    expect(JSON.stringify(result)).not.toContain(model.provider_id);
+    await expect(service.inlineImageModels(user)).resolves.toEqual([]);
+  });
+
+  it('requires the vision endpoint for actual image dispatch while leaving text admission unchanged', async () => {
+    const acquire = jest.fn().mockResolvedValue({});
+    const registry = { select: jest.fn().mockResolvedValue(model) };
+    const quota = { reserve: jest.fn().mockResolvedValue({ id: 'image-request' }), finish: jest.fn() };
+    const clients = { acquire, finish: jest.fn() };
+    const adapter = { chat: jest.fn().mockResolvedValue({ text: 'image reply', usage: { inputTokens: 10, outputTokens: 2 } }) };
+    const service = new AiGatewayService({ featureFlag: { findUnique: async () => ({ is_enabled: true }) } } as never,
+      new ConfigService({ AI_GATEWAY_ENABLED: true }), registry as never, quota as never,
+      {} as never, {} as never, {} as never, adapter as never, clients as never);
+    await service.chat(user, dto, signal, false, false, { maxAttempts: 1 });
+    expect(acquire.mock.calls[0].slice(0, 3)).toEqual(['woku', model.model_id, 'chat']);
+    expect(acquire.mock.calls[0][4]).toEqual(['vision']);
+    const text = { ...dto, messages: [{ role: 'user' as const, content: 'Text only' }] };
+    await service.chat(user, text, signal, false, false, { maxAttempts: 1 });
+    expect(acquire.mock.calls[1]).toHaveLength(4);
   });
 });
