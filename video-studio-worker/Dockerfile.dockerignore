@@ -1,0 +1,14 @@
+**
+!video-studio-worker/
+!video-studio-worker/**
+!frontend/
+!frontend/src/
+!frontend/src/modules/
+!frontend/src/modules/video-studio/
+!frontend/src/modules/video-studio/core/
+!frontend/src/modules/video-studio/core/**
+**/node_modules
+**/test
+**/*.mp4
+**/*.wav
+**/*.png

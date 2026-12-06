@@ -1,0 +1,46 @@
+import { Injectable } from '@nestjs/common';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { DomainException } from '../../shared/sdk/errors/domain.exception';
+import { ErrorCode } from '../../shared/sdk/errors/error-codes.enum';
+
+export interface VideoStudioScene {
+  id: string; kind: string; title: string; narration: string;
+  bullets: string[]; code?: string; durationSeconds: number; narrationSeconds?: number;
+}
+export interface VideoStudioPlan {
+  version: number; topicId: string; title: string; language: string; durationSeconds: number;
+  level: string; style: string; origin: 'catalog' | 'ai'; scenes: VideoStudioScene[];
+  references: Array<{ title: string; url: string }>;
+}
+type Core = {
+  TOPICS: unknown[];
+  createCatalogPlan(input: unknown): VideoStudioPlan;
+  validateVideoPlan(plan: unknown): VideoStudioPlan;
+  assertStemNarration(value: string, options: { topicId: string }): unknown;
+};
+// Keep native ESM import: TypeScript's CommonJS transform cannot require shared .mjs.
+const importNative = new Function('url', 'return import(url)') as (url: string) => Promise<Core>;
+
+@Injectable()
+export class VideoStudioCatalog {
+  private core?: Promise<Core>;
+  private load() {
+    return this.core ??= importNative(pathToFileURL(resolve(__dirname, '../../../video-studio-core/index.mjs')).href);
+  }
+  async topics() { return (await this.load()).TOPICS; }
+  async create(input: unknown) {
+    try { return (await this.load()).createCatalogPlan(input && typeof input === 'object' ? { ...input } : input); }
+    catch { throw new DomainException('Chọn chủ đề STEM Robotics được hỗ trợ và mô tả trong phạm vi bài học.', ErrorCode.VALIDATION_ERROR); }
+  }
+  async validate(value: unknown): Promise<VideoStudioPlan> {
+    if (!value || typeof value !== 'object' || Buffer.byteLength(JSON.stringify(value)) > 60000)
+      throw new DomainException('Kịch bản video vượt giới hạn cho phép.', ErrorCode.VALIDATION_ERROR);
+    try {
+      const core = await this.load();
+      const plan = core.validateVideoPlan(value);
+      for (const scene of plan.scenes) core.assertStemNarration([scene.title, scene.narration, ...scene.bullets].join('\n'), { topicId: plan.topicId });
+      return plan;
+    } catch { throw new DomainException('Kịch bản cần thuộc STEM Robotics, giữ sơ đồ và mã mẫu đã kiểm chứng, đúng giới hạn của video.', ErrorCode.VALIDATION_ERROR); }
+  }
+}

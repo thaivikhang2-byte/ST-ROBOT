@@ -66,6 +66,7 @@ jobs:
       - name: Account and learning storage regression checks
         run: >-
           node tests/account-service.mjs &&
+          node tests/account-binary.mjs &&
           node tests/login-timing.mjs &&
           node tests/account-connection.mjs &&
           node tests/account-connection-warmup.mjs &&
@@ -118,6 +119,25 @@ jobs:
         run: |
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium
+      - name: Educational video studio and real narrated MP4
+        shell: bash
+        run: |
+          node tests/video-studio-core.mjs
+          node tests/video-studio-client.mjs
+          node backend/scripts/stage-video-core.cjs --check
+          npm ci --prefix video-studio-worker
+          npm test --prefix video-studio-worker
+          docker build -f video-studio-worker/Dockerfile -t strobot-video-studio:test .
+          mkdir -p /tmp/strobot-video-studio-demo
+          chmod 777 /tmp/strobot-video-studio-demo
+          trap 'docker rm -f strobot-video-render-check >/dev/null 2>&1 || true' EXIT
+          timeout 240s docker run --rm --name strobot-video-render-check --network none \
+            --memory 512m --cpus 1.5 --cap-drop ALL --security-opt no-new-privileges \
+            --read-only --tmpfs /tmp:rw,size=250m \
+            --mount type=bind,src="$PWD/video-studio-worker/test",dst=/app/video-studio-worker/test,readonly \
+            -v /tmp/strobot-video-studio-demo:/out -e VIDEO_STUDIO_TEST_OUTPUT=/out \
+            strobot-video-studio:test node test/real-render.mjs
+          python3 tests/video-studio-smoke.py
       - name: Check account request performance
         shell: bash
         run: |
@@ -165,4 +185,5 @@ jobs:
           NODE
           node tests/auth-upgrade-pg.cjs --env-file "$strobot_fixture"
           node tests/ai-spending-pg.cjs --env-file "$strobot_fixture"
+          node tests/video-studio-pg.cjs --env-file "$strobot_fixture"
           python3 tests/product-journey-smoke.py --env-file "$strobot_fixture"

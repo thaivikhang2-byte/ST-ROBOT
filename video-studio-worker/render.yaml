@@ -1,0 +1,17 @@
+# Optional separate renderer. Apply this file only when enabling MP4 export.
+# It does not alter the existing backend, database or Arduino compiler.
+services:
+  - type: web
+    name: strobot-video-studio
+    runtime: docker
+    plan: free
+    dockerfilePath: ./video-studio-worker/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: VIDEO_STUDIO_WORKER_SECRET
+        generateValue: true
+    buildFilter:
+      paths:
+        - video-studio-worker/**
+        - frontend/src/modules/video-studio/core/**

@@ -1,4 +1,4 @@
-import { getNavbarTemplate } from './template.js?v=product-workspace-v1';
+import { getNavbarTemplate } from './template.js?v=video-studio-v1';
 import { $, $$ } from '../../utils/dom.js';
 import { icon } from '../ui/icon.js';
 import { accountService } from '../../services/AccountService.js';

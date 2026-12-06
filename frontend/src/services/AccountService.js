@@ -577,6 +577,123 @@ export class AccountService {
         }
     }
 
+    /** Private binary artifacts use the same account/session boundary as JSON. */
+    async requestBlob(path, { signal, timeoutMs = 90000, maxBytes = 64 * 1024 * 1024, expectedType = 'video/mp4' } = {}) {
+        this._checkPath(path);
+        if (/%(?:2e|2f|5c)/i.test(path)
+            || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 64 * 1024 * 1024
+            || !Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 180000
+            || typeof expectedType !== 'string' || !/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(expectedType))
+            throw new AccountError('Thông tin tải tệp không hợp lệ.', 0, 'INVALID_REQUEST');
+        const endpoint = new URL(this.baseUrl + path), root = new URL(this.baseUrl + '/');
+        if (endpoint.origin !== root.origin || !endpoint.pathname.startsWith(root.pathname + 'v1/'))
+            throw new AccountError('Đường dẫn tải tệp không hợp lệ.', 0, 'INVALID_API_PATH');
+        const ownerId = this._user?.id || this._cachedUser?.id, version = this.sessionVersion;
+        if (!ownerId) throw new AccountError('Đăng nhập để tải video của bạn.', 401, 'UNAUTHORIZED');
+        const current = () => version === this.sessionVersion && (this._user?.id || this._cachedUser?.id) === ownerId;
+        const controller = new AbortController();
+        let reader, unsubscribe, timer;
+        const stopReader = () => { try { Promise.resolve(reader?.cancel()).catch(() => {}); } catch { /* An already closed reader is released below. */ } };
+        const cancel = reason => { if (!controller.signal.aborted) controller.abort(reason); stopReader(); };
+        const callerAbort = () => cancel(abortedRequest());
+        const interruption = new Promise((_, reject) => {
+            controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
+        });
+        const check = () => {
+            if (!current()) cancel(changedSession());
+            if (signal?.aborted) cancel(abortedRequest());
+            if (controller.signal.aborted) throw controller.signal.reason;
+        };
+        const step = async operation => {
+            check();
+            const result = await Promise.race([Promise.resolve().then(() => { check(); return operation(); }), interruption]);
+            check(); return result;
+        };
+        // Attach a rejection observer before an already-cancelled caller can
+        // abort. Every pending transport/read is independently raced below.
+        interruption.catch(() => {});
+        signal?.addEventListener('abort', callerAbort, { once: true });
+        unsubscribe = this.subscribe(() => { if (!current()) cancel(changedSession()); });
+        timer = setTimeout(() => cancel(new AccountError('Tải video quá thời gian cho phép. Vui lòng thử lại.', 0, 'REQUEST_ABORTED')), timeoutMs);
+        const dropBody = response => { try { Promise.resolve(response?.body?.cancel()).catch(() => {}); } catch { /* No readable response remains. */ } };
+        try {
+            check();
+            await step(() => this._ensureConnection(controller.signal));
+            if (!this._accessToken || this.sessionOffline) await step(() => this._waitWithSignal(this._refresh(), controller.signal));
+            let refreshed = false;
+            for (;;) {
+                check();
+                const token = this._accessToken;
+                const response = await step(async () => {
+                    const received = await this.fetchImpl(endpoint.href, {
+                        method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
+                        headers: { Accept: expectedType, Authorization: `Bearer ${token}` },
+                    });
+                    if (controller.signal.aborted || !current()) dropBody(received);
+                    return received;
+                });
+                if (response.redirected || response.url && response.url !== endpoint.href) {
+                    dropBody(response);
+                    throw new AccountError('Máy chủ trả về đường dẫn tải tệp không hợp lệ.', 0, 'INVALID_RESPONSE');
+                }
+                if (response.status === 401 && !refreshed && this._refreshToken) {
+                    dropBody(response); refreshed = true;
+                    if (token === this._accessToken) await step(() => this._waitWithSignal(this._refresh(), controller.signal));
+                    continue;
+                }
+                if (!response.ok) {
+                    dropBody(response);
+                    if (response.status >= 500) this._forgetConnection();
+                    const code = response.status === 401 ? 'UNAUTHORIZED' : response.status === 403 ? 'FORBIDDEN'
+                        : response.status === 404 || response.status === 410 ? 'FILE_UNAVAILABLE' : 'HTTP_ERROR';
+                    throw new AccountError(response.status === 401 ? 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tải video.'
+                        : response.status === 403 ? 'Tài khoản hiện tại không có quyền tải video này.'
+                            : response.status === 404 || response.status === 410 ? 'Video không còn sẵn sàng để tải. Hãy kiểm tra trạng thái hoặc tạo lại.'
+                                : 'Chưa tải được video. Vui lòng thử lại sau.', response.status, code);
+                }
+                const type = response.headers?.get('content-type')?.split(';')[0].trim().toLowerCase();
+                const declared = response.headers?.get('content-length');
+                if (type !== expectedType.toLowerCase() || !response.body || typeof response.body.getReader !== 'function'
+                    || declared != null && (!/^\d+$/.test(declared) || !Number.isSafeInteger(Number(declared)))) {
+                    dropBody(response);
+                    throw new AccountError('Máy chủ trả về định dạng video không hợp lệ.', response.status, 'INVALID_RESPONSE');
+                }
+                if (declared != null && Number(declared) > maxBytes) {
+                    dropBody(response);
+                    throw new AccountError('Video vượt giới hạn tải cho phép.', response.status, 'FILE_TOO_LARGE');
+                }
+                reader = response.body.getReader();
+                const chunks = []; let size = 0;
+                for (;;) {
+                    const part = await step(() => reader.read());
+                    if (part.done) break;
+                    if (!(part.value instanceof Uint8Array)) throw new AccountError('Dữ liệu video không hợp lệ.', 0, 'INVALID_RESPONSE');
+                    size += part.value.byteLength;
+                    if (size > maxBytes) throw new AccountError('Video vượt giới hạn tải cho phép.', response.status, 'FILE_TOO_LARGE');
+                    chunks.push(part.value.slice());
+                }
+                if (!size || declared != null && size !== Number(declared))
+                    throw new AccountError('Tệp video chưa được tải đầy đủ. Vui lòng thử lại.', response.status, 'INVALID_RESPONSE');
+                const blob = new Blob(chunks, { type });
+                if (type === 'video/mp4') {
+                    const header = new Uint8Array(await step(() => blob.slice(0, 24).arrayBuffer()));
+                    if (header.length < 24 || String.fromCharCode(...header.slice(4, 8)) !== 'ftyp')
+                        throw new AccountError('Nội dung tải về không phải video MP4 hợp lệ.', response.status, 'INVALID_RESPONSE');
+                }
+                check(); this._rememberConnection(); check(); return blob;
+            }
+        } catch (error) {
+            stopReader();
+            if (!current()) throw changedSession();
+            if (controller.signal.aborted) throw controller.signal.reason;
+            if (error instanceof AccountError) throw error;
+            throw new AccountError('Không kết nối được máy chủ để tải video. Vui lòng thử lại.', 0, 'NETWORK_ERROR');
+        } finally {
+            clearTimeout(timer); unsubscribe?.(); signal?.removeEventListener('abort', callerAbort);
+            try { reader?.releaseLock(); } catch { /* A failed driver can retain a pending read. */ }
+        }
+    }
+
     async _authenticate(path, credentials, { signal } = {}) {
         const intent = ++this._authIntent;
         this._authStartedAt = this._now();

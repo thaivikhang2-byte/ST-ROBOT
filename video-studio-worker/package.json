@@ -1,0 +1,13 @@
+{
+  "name": "strobot-video-studio-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:render": "node test/real-render.mjs"
+  },
+  "dependencies": { "@napi-rs/canvas": "0.1.80" }
+}

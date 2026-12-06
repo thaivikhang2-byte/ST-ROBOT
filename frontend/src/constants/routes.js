@@ -7,6 +7,7 @@ export const ROUTES = {
     QUIZ: PathResolver.page('quiz.html'),
     ASSESSMENT: PathResolver.page('assessment.html'),
     HOC_LIEU: PathResolver.page('hoclieu.html'),
+    VIDEO_STUDIO: PathResolver.page('video-studio.html'),
     COURSE_LEARNING: PathResolver.page('course.learning.html'),
     DANG_KY: PathResolver.page('dangky.html'),
     ACCOUNT: PathResolver.page('account.html')

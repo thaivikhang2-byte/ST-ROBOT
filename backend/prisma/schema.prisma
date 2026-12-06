@@ -92,6 +92,7 @@ model User {
   learner_state LearnerState?
   lab_files LearnerLabFile[]
   video_sessions VideoSession[]
+  studio_jobs VideoStudioJob[]
   video_playback_progress VideoPlaybackProgress[]
   quiz_attempts  QuizAttempt[]
   notifications  Notification[]
@@ -122,6 +123,33 @@ model User {
   @@index([deleted_at])
   @@index([student_approval_pending, created_at])
   @@map("users")
+}
+
+// Learner-generated private explainer videos. Separate from published lesson assets.
+model VideoStudioJob {
+  id             String   @id @default(uuid()) @db.Uuid
+  user_id        String   @db.Uuid
+  request_id     String   @db.Uuid
+  plan_hash      String   @db.VarChar(64)
+  plan           Json
+  title          String   @db.VarChar(160)
+  mode           String   @db.VarChar(16)
+  status         String   @default("submitting") @db.VarChar(20)
+  worker_id      String?  @db.VarChar(100)
+  progress       Int      @default(0)
+  duration_seconds Float?
+  byte_length    Int?
+  sha256         String?  @db.VarChar(64)
+  error_code     String?  @db.VarChar(80)
+  expires_at     DateTime?
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+  user           User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, request_id])
+  @@index([user_id, created_at])
+  @@index([status, updated_at])
+  @@map("video_studio_jobs")
 }
 
 // Large learner attachments stay outside browser snapshots. Bytes are kept in

@@ -40,6 +40,7 @@ import { MetricsModule } from './metrics/metrics.module';
 // API Gateway
 import { ApiModule } from './api/api.module';
 import { HardwareModule } from './modules/hardware/hardware.module';
+import { VideoStudioModule } from './modules/video-studio/video-studio.module';
 
 @Module({
   imports: [
@@ -91,6 +92,7 @@ import { HardwareModule } from './modules/hardware/hardware.module';
     // ──────────────────────────────────────────────
     ApiModule,
     HardwareModule,
+    VideoStudioModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
