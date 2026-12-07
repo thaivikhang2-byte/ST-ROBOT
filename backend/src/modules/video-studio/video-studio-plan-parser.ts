@@ -73,15 +73,7 @@ export function parseVideoPlanResponse(result: Pick<AiResult, 'text'> & Partial<
 /** JSON mode is enabled only for a registry model that declares this capability. */
 export function videoPlanOutputSchema(plan: VideoStudioPlan) {
   if (plan.custom) {
-    const allowedKinds = ({
-      wiring: ['circuit'],
-      code: ['code'],
-      testing: ['experiment'],
-      'wiring-code': ['circuit', 'code'],
-      'wiring-testing': ['circuit', 'experiment'],
-      'code-testing': ['code', 'experiment'],
-    } as Record<string, string[]>)[plan.focus || 'overview'] || ['intro', 'circuit', 'code', 'experiment', 'recap'];
-    return { name: 'strobot_custom_video_lesson', schema: { type: 'object', additionalProperties: false,
+    return { name: 'strobot_universal_video_plan', schema: { type: 'object', additionalProperties: false,
       required: ['title', 'board', 'scenes'], properties: {
         title: { type: 'string', maxLength: 160 },
         board: { type: 'string', maxLength: 80 },
@@ -92,10 +84,12 @@ export function videoPlanOutputSchema(plan: VideoStudioPlan) {
         scenes: { type: 'array', minItems: 3, maxItems: 8,
           items: { type: 'object', additionalProperties: false, required: ['id', 'kind', 'title', 'narration', 'bullets'], properties: {
             id: { type: 'string', maxLength: 40 },
-            kind: { type: 'string', enum: allowedKinds },
+            kind: { type: 'string', enum: ['story', 'circuit', 'code', 'experiment', 'intro', 'recap'] },
             title: { type: 'string', maxLength: 140 },
             narration: { type: 'string', maxLength: 600 },
             bullets: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', maxLength: 130 } },
+            visualItems: { type: 'array', maxItems: 4, items: { type: 'object', additionalProperties: false,
+              required: ['heading', 'detail'], properties: { heading: { type: 'string', maxLength: 80 }, detail: { type: 'string', maxLength: 180 } } } },
             wiringStep: { type: 'integer', minimum: 0, maximum: 12 },
             codeRange: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer', minimum: 1 } },
           } },

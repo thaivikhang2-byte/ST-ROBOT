@@ -1,7 +1,7 @@
 import { accountService } from '../../services/AccountService.js';
-import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v4';
-import { TOPICS, resolveVideoRequest, createCatalogPlan, validateVideoPlan, getVideoDuration, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v4';
-import { followVideoJob } from './VideoJobPolling.js?v=studio-v4';
+import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v6';
+import { TOPICS, resolveVideoRequest, createCatalogPlan, validateVideoPlan, getVideoDuration, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v6';
+import { followVideoJob } from './VideoJobPolling.js?v=studio-v6';
 
 const node = (tag, text, className) => {
     const element = document.createElement(tag);
@@ -289,7 +289,7 @@ export class VideoStudioPage {
                 const result = await this.client.createAiPlan(input, controller.signal);
                 if (!this.current(ticket, controller.signal)) return;
                 const generated = validateVideoPlan(result.plan);
-                if (generated.origin !== 'ai' || (!generated.custom && generated.topicId !== resolved.topicId) || generated.focus !== resolved.focus)
+                if (generated.origin !== 'ai' || (!generated.custom && (generated.topicId !== resolved.topicId || generated.focus !== resolved.focus)))
                     throw Object.assign(new Error('Máy chủ chưa trả kịch bản AI đúng bài và trọng tâm vừa yêu cầu. Cần cập nhật backend cùng phiên bản giao diện trước khi tạo lại.'), { code: 'VIDEO_PLAN_REQUEST_MISMATCH' });
                 this.setPlan(generated); this.previewCreated = true;
                 this.message(`Đã tạo kịch bản AI: ${this.plan.title} · ${focusName(this.plan.focus)}. Xem lại từng cảnh trước khi xuất.`);

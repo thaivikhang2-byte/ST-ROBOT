@@ -1,4 +1,4 @@
-import { getTopic, validateVideoPlan, getCaptionCues } from './catalog.mjs?v=studio-v4';
+import { getTopic, validateVideoPlan, getCaptionCues } from './catalog.mjs?v=studio-v6';
 
 const C = { background: '#071523', panel: '#102639', raised: '#18384c', line: '#2a4d61',
     white: '#f1f7fa', muted: '#abc3cf', teal: '#56dfca', blue: '#6fbaff', yellow: '#ffd77e', red: '#ff8292',
@@ -130,6 +130,40 @@ function drawMicrobit(ctx, time, assembling = false) {
     }
     label(ctx, 'Màn hình 5 × 5 đã nối sẵn trên bo', 157, 520, 23, C.white, '700');
 }
+function drawStorySlide(ctx, plan, scene, progress) {
+    const items = Array.isArray(scene.visualItems) && scene.visualItems.length
+        ? scene.visualItems
+        : scene.bullets.map((bullet, i) => ({ heading: `Ý chính ${i + 1}`, detail: bullet }));
+    const shown = items.slice(0, 4);
+    const activeIndex = Math.min(shown.length - 1, Math.floor(progress * shown.length));
+    label(ctx, fitText(ctx, (plan.board || 'MINH HỌA NỘI DUNG').toUpperCase(), 700, 15, '700'), 72, 206, 15, C.teal, '700');
+    if (shown.length <= 2) {
+        const cardW = 706, cardH = shown.length === 1 ? 260 : 142;
+        shown.forEach((item, index) => {
+            const cy = 228 + index * (cardH + 18);
+            const active = index === activeIndex;
+            const accent = WIRE_COLORS[index % WIRE_COLORS.length];
+            box(ctx, 72, cy, cardW, cardH, active ? '#153449' : '#0d2031', 14, active ? accent : C.line);
+            box(ctx, 88, cy + 18, 6, cardH - 36, accent, 3);
+            label(ctx, fitText(ctx, item.heading, cardW - 56, 20, '700'), 110, cy + 44, 20, active ? accent : C.white, '700');
+            wrap(ctx, item.detail, 110, cy + 78, cardW - 56, { size: 17, gap: 25, color: C.muted, count: shown.length === 1 ? 6 : 3 });
+        });
+    } else {
+        const cardW = 344, cardH = 148;
+        shown.forEach((item, index) => {
+            const col = index % 2, row = Math.floor(index / 2);
+            const cx = 72 + col * (cardW + 18), cy = 228 + row * (cardH + 18);
+            const active = index === activeIndex;
+            const accent = WIRE_COLORS[index % WIRE_COLORS.length];
+            box(ctx, cx, cy, cardW, cardH, active ? '#153449' : '#0d2031', 14, active ? accent : C.line);
+            box(ctx, cx + 14, cy + 16, 28, 28, '#1f4558', 8);
+            label(ctx, String(index + 1), cx + 23, cy + 36, 15, accent, '700');
+            label(ctx, fitText(ctx, item.heading, cardW - 68, 17, '700'), cx + 52, cy + 36, 17, C.white, '700');
+            wrap(ctx, item.detail, cx + 18, cy + 68, cardW - 34, { size: 15, gap: 22, color: C.muted, count: 3 });
+        });
+    }
+    label(ctx, fitText(ctx, plan.title, 706, 14, '400'), 72, 550, 14, C.muted);
+}
 function drawCustomCircuit(ctx, plan, scene) {
     const list = Array.isArray(scene.wiring) && scene.wiring.length ? scene.wiring : [];
     const boardName = plan.board || getTopic(plan.topicId).board;
@@ -192,14 +226,14 @@ function drawCode(ctx, plan, scene, progress) {
     box(ctx, 68, 184, 731, 370, '#08121f', 14, C.line);
     const defaultFile = plan.topicId === 'microbit-led' ? 'heart.py · micro:bit MicroPython'
         : plan.topicId === 'arduino-distance' ? 'hc-sr04.ino · Arduino Uno' : 'led-blink.ino · Arduino Uno';
-    const fileLabel = scene.codeFile ? `${scene.codeFile}${plan.board ? ' · ' + plan.board : ''}` : (plan.custom ? `sketch.ino · ${plan.board || 'STEM Robotics'}` : defaultFile);
+    const fileLabel = scene.codeFile ? `${scene.codeFile}${plan.board ? ' · ' + plan.board : ''}` : (plan.custom ? `main.code · ${plan.board || 'Video AI'}` : defaultFile);
     label(ctx, fitText(ctx, fileLabel, 500, 16, '400'), 87, 214, 16, C.muted);
     const highlight = Math.floor(progress * limit) % Math.min(limit, source.length);
     source.slice(offset, offset + limit).forEach((value, index) => {
         const y = 246 + index * (range ? 24 : 20);
         if (range ? offset + index + 1 >= range[0] && offset + index + 1 <= range[1] : index === highlight) box(ctx, 76, y - 16, 710, 20, '#173848', 3);
         ctx.font = `${range ? 15 : 14}px "DejaVu Sans Mono", monospace`; ctx.fillStyle = '#648a9c'; ctx.fillText(String(offset + index + 1).padStart(2, ' '), 86, y);
-        ctx.fillStyle = /\b(?:void|const|int|float|unsigned|long|bool|byte|while|for|if|else|from|import|def|return)\b/.test(value) ? C.teal : /Serial|display|delay|sleep|digitalWrite|pinMode|pulseIn|analogRead/.test(value) ? C.yellow : C.white;
+        ctx.fillStyle = /\b(?:void|const|int|float|unsigned|long|bool|byte|while|for|if|else|from|import|def|return|function|let|var|class)\b/.test(value) ? C.teal : /Serial|display|delay|sleep|digitalWrite|pinMode|pulseIn|analogRead|print|console/.test(value) ? C.yellow : C.white;
         ctx.fillText(fitText(ctx, value, 660, range ? 15 : 14, '400'), 119, y);
     });
     if (offset || source.length > limit) label(ctx, `Dòng ${offset + 1}–${Math.min(offset + limit,source.length)} / ${source.length}`, 605, 214, 13, C.muted);
@@ -217,13 +251,13 @@ function drawExperiment(ctx, plan, progress) {
     const points = values.slice(0,shown).map((value, index) => [x + index / (values.length - 1)*w,
         distance ? y + h - value / 50*h : y + h - 25 - value*(h-50)]);
     wire(ctx, points, C.teal, 4);
-    label(ctx, plan.custom ? 'Tín hiệu / trạng thái minh họa theo bài' : distance ? 'Khoảng cách (cm)' : 'Trạng thái theo mã: tắt / bật', x, 520, 20, C.white, '700');
+    label(ctx, plan.custom ? 'Biểu đồ / trạng thái minh họa theo nội dung' : distance ? 'Khoảng cách (cm)' : 'Trạng thái theo mã: tắt / bật', x, 520, 20, C.white, '700');
     label(ctx, 'Thời gian →', x + w - 140, y + h + 28, 15, C.muted);
-    label(ctx, 'Dữ liệu trong video được dựng để giải thích; hãy đo trên mạch thật.', x, 550, 15, C.muted);
+    label(ctx, 'Dữ liệu minh họa giúp trực quan hóa nội dung bài giảng.', x, 550, 15, C.muted);
 }
 function drawAside(ctx, scene, plan, sceneIndex) {
     box(ctx, 825, 177, 386, 381, C.raised, 16);
-    label(ctx, scene.kind === 'recap' ? 'TỰ KIỂM TRA' : 'ĐIỂM CẦN NHỚ', 848, 211, 16, C.teal, '700');
+    label(ctx, scene.kind === 'recap' ? 'TỔNG KẾT' : 'ĐIỂM CẦN NHỚ', 848, 211, 16, C.teal, '700');
     let y = 247;
     scene.bullets.forEach((bullet, index) => {
         if (y > 489) return;
@@ -258,7 +292,7 @@ function drawNormalizedFrame(ctx, normalized, cues, timeSeconds = 0, { width = 1
     ctx.fillStyle = C.background; ctx.fillRect(0,0,1280,720);
     box(ctx, 44, 30, 41, 37, C.teal, 10); label(ctx, 'ST', 51, 56, 20, C.background, '700');
     label(ctx, 'ST-Robot', 98, 57, 26, C.white, '700');
-    label(ctx, 'VIDEO BÀI GIẢNG STEM', 253, 55, 15, C.muted, '700');
+    label(ctx, normalized.custom ? 'XƯỞNG VIDEO AI' : 'VIDEO BÀI GIẢNG STEM', 253, 55, 15, C.muted, '700');
     const board = normalized.board || getTopic(normalized.topicId).board;
     ctx.font = `16px ${FONT}`; const bw = Math.min(540, ctx.measureText(board).width + 32);
     box(ctx, 1236-bw, 31, bw, 36, C.panel, 18); label(ctx, fitText(ctx, board, bw - 24, 16, '400'), 1252-bw, 55, 16, C.muted);
@@ -271,11 +305,12 @@ function drawNormalizedFrame(ctx, normalized, cues, timeSeconds = 0, { width = 1
     box(ctx, 44, 171, 765, 397, C.panel, 16);
     if (scene.kind === 'code') drawCode(ctx, normalized, scene, progress);
     else if (scene.kind === 'experiment') drawExperiment(ctx, normalized, progress);
+    else if (scene.kind === 'story' || (normalized.custom && (scene.kind === 'intro' || scene.kind === 'recap'))) drawStorySlide(ctx, normalized, scene, progress);
     else diagram(ctx, normalized, time, scene);
     drawAside(ctx, scene, normalized, sceneIndex);
     const cue = cues.find(entry => time >= entry.startSeconds && time < entry.endSeconds);
     subtitle(ctx, cue?.text || '', 0);
-    label(ctx, `Cảnh ${sceneIndex+1}/${normalized.scenes.length} · Hình ảnh minh họa bài học`, 44, 704, 12, C.muted);
+    label(ctx, `Cảnh ${sceneIndex+1}/${normalized.scenes.length} · Hình ảnh minh họa video`, 44, 704, 12, C.muted);
     const seconds = Math.floor(time), total = Math.round(normalized.durationSeconds);
     label(ctx, `${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')} / ${String(Math.floor(total/60)).padStart(2,'0')}:${String(total%60).padStart(2,'0')}`, 1116, 704, 13, C.muted);
     ctx.restore();

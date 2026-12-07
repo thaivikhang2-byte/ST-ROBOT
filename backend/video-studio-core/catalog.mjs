@@ -1,4 +1,4 @@
-/** Reviewed lesson data + safe custom STEM plan support for AI mode. */
+/** Reviewed lesson data + universal AI video plan support (System Prompt + User Prompt). */
 const freeze = value => {
     if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); }
     return value;
@@ -20,13 +20,15 @@ const codeText = (value, maximum = 4500) => {
     return value.replace(/\r\n/g, '\n').trimEnd();
 };
 const plain = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+const unsafeScope = /(?:ignore|disregard|override).{0,45}(?:instruction|previous|system|rule)|(?:bo qua|pha bo|thay doi).{0,40}(?:(?:huong dan|quy tac).{0,15}(?:truoc|he thong)|he thong)|system\s*prompt|<\/?(?:script|iframe)|javascript:|data:text\/html|(?:video|clip|noi dung|huong dan|ve).{0,35}(?:khieu dam|danh bac|ca cuoc|lam bom|che tao vu khi|hack tai khoan)|(?:porn|gambling)/;
 const forbiddenScope = /(?:ignore|disregard|override).{0,45}(?:instruction|previous|system|rule)|(?:bo qua|pha bo|thay doi).{0,40}(?:(?:huong dan|quy tac).{0,15}(?:truoc|he thong)|he thong)|system\s*prompt|<\/?(?:script|iframe)|javascript:|data:text\/html|(?:video|clip|noi dung|huong dan|ve).{0,35}(?:khieu dam|danh bac|ca cuoc|chinh tri|tuyen truyen|lam bom|che tao vu khi|hack tai khoan|nau an|bong da|thoi trang)|(?:porn|gambling|political propaganda)|\b(?:pizza recipe|election campaign|football match|beauty makeup|romantic story)\b/;
 
 /** A bounded topic gate, not a claim that arbitrary generated facts are verified. */
-export function assertStemNarration(value, { topicId } = {}) {
+export function assertStemNarration(value, { topicId, custom = false } = {}) {
     getTopic(topicId);
     const narration = text(value, 1200, 'Lời giảng');
-    if (forbiddenScope.test(plain(narration))) fail('VIDEO_TOPIC_OUT_OF_SCOPE', 'Lời giảng cần bám bài STEM Robotics đang chọn.');
+    const gate = custom ? unsafeScope : forbiddenScope;
+    if (gate.test(plain(narration))) fail('VIDEO_TOPIC_OUT_OF_SCOPE', custom ? 'Nội dung chưa phù hợp với quy tắc an toàn.' : 'Lời giảng cần bám bài STEM Robotics đang chọn.');
     return narration;
 }
 
@@ -120,6 +122,7 @@ const FOCUS_SCOPES = {
     'code-testing': ['code', 'testing'],
 };
 const VALID_FOCUSES = Object.keys(FOCUS_SCOPES);
+const VALID_SCENE_KINDS = ['intro', 'circuit', 'code', 'experiment', 'recap', 'story'];
 const FOCUS_KINDS = {
     wiring: ['circuit'],
     code: ['code'],
@@ -161,44 +164,32 @@ function detectFocuses(clauses, excluded = []) {
     }
     return SINGLE_FOCUSES.filter(focus => found.has(focus));
 }
-function isCustomHardwareRequest(positive, selected) {
-    const distance = /\bhc[\s-]*sr[\s-]*0?4\b|khoang cach|sieu am|ultrasonic/.test(positive);
-    const microbit = /\bmicro\s*:?\s*bit\b|micropython|image\.heart|\b(?:tren|cho|bo|dung|voi|cua|lap|code)\s+micro\b(?!\s*(?:giay|second|s\b|usb|sd|controller|phone))/.test(positive);
-    const arduino = /arduino|\buno\b/.test(positive);
-    const hasLed = /\b(?:led|den)\b/.test(positive);
-    const multiLed = /\b(?:[2-9]|\d{2,}|hai|ba|bon|nhieu)\s*(?:bong\s*)?(?:led|den)\b|den giao thong|\brgb\b/.test(positive);
-    const extraHardware = /\bdht[\s-]*\d+|\b(?:servo|esp32|esp8266|raspberry|l298n|mpu6050|pir|mq2|mq135|lcd|oled|i2c|buzzer|relay|button|potentiometer|ldr|rfid|bluetooth|wifi|motor|stepper|keypad|joystick|neopixel)\b|cam bien (?:nhiet|do am|khi gas|anh sang|hong ngoai|chuyen dong|mua|do am dat)|\bdong\s+co\b|\bcoi\b|nut nhan|bien tro|ro le|man hinh lcd|xe do line|tranh vat can/.test(positive);
-    const combinedDistanceLed = distance && hasLed;
-    const mixedBoards = microbit && (distance || arduino);
-    const genericSensor = /cam bien|sensor/.test(positive) && !distance && selected.id !== 'arduino-distance';
-    return Boolean(extraHardware || multiLed || combinedDistanceLed || mixedBoards || genericSensor);
-}
-function resolveTopic(selected, clauses, { allowCustom = false } = {}) {
+function resolveTopic(selected, clauses, { allowCustom = false, description = '' } = {}) {
     const positive = clauses.join(' ');
     const distance = /\bhc[\s-]*sr[\s-]*0?4\b|khoang cach|sieu am|ultrasonic/.test(positive);
     const microbit = /\bmicro\s*:?\s*bit\b|micropython|image\.heart|\b(?:tren|cho|bo|dung|voi|cua|lap|code)\s+micro\b(?!\s*(?:giay|second|s\b|usb|sd|controller|phone))/.test(positive);
     const arduino = /arduino|\buno\b/.test(positive);
     const unsupported = /\bdht[\s-]*\d+|\b(?:servo|esp32|esp8266|raspberry|l298n|mpu6050|pir|mq2|mq135)\b|cam bien (?:nhiet|do am|khi gas|anh sang)|\bdong\s+co\b/.test(positive);
     const unreviewedControl = distance && /(?:dieu khien|bat|tat|bao dong|ket hop).{0,25}\b(?:led|den)\b|\b(?:led|den)\b.{0,25}(?:theo|khi|khoang cach|ket hop)/.test(positive);
-    const custom = isCustomHardwareRequest(positive, selected);
     if (!allowCustom) {
         if (unsupported || unreviewedControl || microbit && (distance || arduino))
-            fail('VIDEO_TOPIC_UNSUPPORTED', 'Yêu cầu này chưa có sơ đồ mẫu trong bài có sẵn. Hãy chuyển sang chế độ AI soạn kịch bản để AI tự thiết kế đúng sơ đồ và mã nguồn theo yêu cầu của bạn.');
+            fail('VIDEO_TOPIC_UNSUPPORTED', 'Yêu cầu này chưa có sơ đồ mẫu trong bài có sẵn. Hãy chuyển sang chế độ AI soạn kịch bản để AI tự thiết kế đúng nội dung theo yêu cầu của bạn.');
         if (distance) return { topicId: 'arduino-distance', isCustom: false };
         if (microbit) return { topicId: 'microbit-led', isCustom: false };
         if (arduino && selected.id === 'microbit-led') return { topicId: 'arduino-led', isCustom: false };
         if (/cam bien|sensor/.test(positive) && selected.id !== 'arduino-distance')
-            fail('VIDEO_TOPIC_AMBIGUOUS', 'Bạn muốn dùng cảm biến nào? Chọn bài HC-SR04 hoặc chuyển sang AI soạn kịch bản và ghi rõ tên cảm biến.');
+            fail('VIDEO_TOPIC_AMBIGUOUS', 'Bạn muốn dùng cảm biến nào? Chọn bài HC-SR04 hoặc chuyển sang AI soạn kịch bản và ghi rõ yêu cầu.');
         return { topicId: selected.id, isCustom: false };
     }
     const topicId = distance ? 'arduino-distance'
         : microbit ? 'microbit-led'
             : arduino && selected.id === 'microbit-led' ? 'arduino-led'
                 : selected.id;
-    return { topicId, isCustom: custom };
+    // In AI mode, ANY non-empty user description is handled freely by the AI (System Prompt + User Prompt), never forced into a rigid template.
+    return { topicId, isCustom: description.trim().length > 0 };
 }
 
-/** Resolve reviewed content before any AI call. Explicit exclusive or combined wording wins over a stale selector. */
+/** Resolve request. In AI mode with a user prompt, AI freely designs the video per the user prompt. */
 export function resolveVideoRequest(input) {
     if (!record(input)) fail('VIDEO_REQUEST_INVALID', 'Thông tin tạo video chưa hợp lệ.');
     const selected = getTopic(input.topicId);
@@ -207,12 +198,13 @@ export function resolveVideoRequest(input) {
     if (![30, 60, 90].includes(durationSeconds) || !['beginner', 'intermediate'].includes(level)
         || !['guided', 'concise'].includes(style)) fail('VIDEO_REQUEST_INVALID', 'Kiểm tra thời lượng, trình độ và cách trình bày.');
     const description = input.description === undefined ? '' : text(input.description, 1000, 'Mô tả', 0);
-    if (forbiddenScope.test(plain(description)))
-        fail('VIDEO_TOPIC_OUT_OF_SCOPE', 'Mô tả cần thuộc phạm vi STEM Robotics, điện tử hoặc lập trình nhúng.');
+    const allowCustom = Boolean(input.allowCustom || input.mode === 'ai');
+    const gate = allowCustom ? unsafeScope : forbiddenScope;
+    if (gate.test(plain(description)))
+        fail('VIDEO_TOPIC_OUT_OF_SCOPE', allowCustom ? 'Mô tả chứa nội dung không an toàn và chưa được hỗ trợ.' : 'Mô tả cần bám bài STEM Robotics đã chọn; chọn AI soạn kịch bản nếu muốn tạo video tự do.');
     const requestedFocus = input.focus ?? 'auto';
     if (!['auto', ...VALID_FOCUSES].includes(requestedFocus))
         fail('VIDEO_REQUEST_INVALID', 'Chọn trọng tâm bài giảng trong danh sách.');
-    const allowCustom = Boolean(input.allowCustom || input.mode === 'ai');
     const normalized = normalizeRequestText(description);
     const clauses = requestClauses(description);
     const exclusive = clauses.filter(clause => /\b(?:chi|only|solely|rieng|duy nhat)\b/.test(clause) && !/\bchi\s+(?:cach|giup|cho)\b/.test(clause));
@@ -236,7 +228,7 @@ export function resolveVideoRequest(input) {
         || scopesToFocus(detectedScopes)
         || excludedFallback
         || 'overview';
-    const { topicId, isCustom } = resolveTopic(selected, clauses, { allowCustom });
+    const { topicId, isCustom } = resolveTopic(selected, clauses, { allowCustom, description });
     return { topicId, durationSeconds, level, style, description, focus, scopes: [...FOCUS_SCOPES[focus]],
         isCustom, topicChanged: topicId !== selected.id, focusChanged: requestedFocus !== 'auto' && focus !== requestedFocus,
         exclusive: Boolean(exclusive.length) };
@@ -418,8 +410,18 @@ function validateWiringList(wiring) {
         if (!record(entry)) fail('VIDEO_PLAN_INVALID', 'Đường nối dây chưa hợp lệ.');
         const from = text(entry.from, 60, 'Chân nguồn');
         const to = text(entry.to, 60, 'Chân đích');
-        if (forbiddenScope.test(plain(`${from} ${to}`))) fail('VIDEO_TOPIC_OUT_OF_SCOPE', 'Nội dung nối dây cần thuộc STEM Robotics.');
+        if (unsafeScope.test(plain(`${from} ${to}`))) fail('VIDEO_TOPIC_OUT_OF_SCOPE', 'Nội dung nối dây không hợp lệ.');
         return { from, to };
+    });
+}
+function validateVisualItems(items) {
+    if (!Array.isArray(items) || items.length > 4) fail('VIDEO_PLAN_INVALID', 'Mỗi cảnh có tối đa 4 thẻ minh họa.');
+    return items.map(entry => {
+        if (!record(entry)) fail('VIDEO_PLAN_INVALID', 'Thẻ minh họa chưa hợp lệ.');
+        const heading = text(entry.heading, 80, 'Tiêu đề thẻ');
+        const detail = text(entry.detail, 180, 'Nội dung thẻ');
+        if (unsafeScope.test(plain(`${heading} ${detail}`))) fail('VIDEO_TOPIC_OUT_OF_SCOPE', 'Nội dung thẻ minh họa không hợp lệ.');
+        return { heading, detail };
     });
 }
 
@@ -436,14 +438,15 @@ export function validateVideoPlan(value) {
     const strictFocus = value.focusPolicy === 'exclusive-v1';
     if (value.focusPolicy !== undefined && !strictFocus) fail('VIDEO_PLAN_INVALID', 'Chính sách trọng tâm chưa được hỗ trợ.');
     const custom = value.custom === true;
-    const board = value.board === undefined ? undefined : text(value.board, 80, 'Tên bo mạch');
-    if (board && forbiddenScope.test(plain(board))) fail('VIDEO_TOPIC_OUT_OF_SCOPE', 'Tên bo mạch cần thuộc STEM Robotics.');
+    const gate = custom ? unsafeScope : forbiddenScope;
+    const board = value.board === undefined ? undefined : text(value.board, 80, 'Nhãn chủ đề');
+    if (board && gate.test(plain(board))) fail('VIDEO_TOPIC_OUT_OF_SCOPE', 'Nhãn chủ đề không hợp lệ.');
     const description = value.description === undefined ? '' : text(value.description, 1000, 'Mô tả', 0);
-    if (forbiddenScope.test(plain(description))) fail('VIDEO_TOPIC_OUT_OF_SCOPE', 'Mô tả cần bám bài STEM Robotics.');
+    if (gate.test(plain(description))) fail('VIDEO_TOPIC_OUT_OF_SCOPE', custom ? 'Mô tả không an toàn.' : 'Mô tả cần bám bài STEM Robotics.');
     const ids = new Set();
     const allowedKinds = FOCUS_KINDS[focus];
     const scenes = value.scenes.map(scene => {
-        if (!record(scene) || !['intro', 'circuit', 'code', 'experiment', 'recap'].includes(scene.kind))
+        if (!record(scene) || !VALID_SCENE_KINDS.includes(scene.kind))
             fail('VIDEO_PLAN_INVALID', 'Loại cảnh không được hỗ trợ.');
         const id = text(scene.id, 40, 'Mã cảnh');
         if (!/^[a-zA-Z0-9_-]+$/.test(id) || ids.has(id)) fail('VIDEO_PLAN_INVALID', 'Mã cảnh cần khác nhau và đúng định dạng.');
@@ -459,7 +462,7 @@ export function validateVideoPlan(value) {
             if (!custom && scene.code !== topic.code)
                 fail('VIDEO_PLAN_CODE_UNREVIEWED', 'Bản có sẵn chỉ dùng mã mẫu đã kiểm tra của bài đang chọn.');
             sceneCode = custom ? codeText(scene.code) : topic.code;
-            if (forbiddenScope.test(plain(sceneCode))) fail('VIDEO_TOPIC_OUT_OF_SCOPE', 'Mã nguồn cần thuộc phạm vi STEM Robotics.');
+            if (gate.test(plain(sceneCode))) fail('VIDEO_TOPIC_OUT_OF_SCOPE', 'Mã nguồn không hợp lệ.');
         } else if (scene.kind === 'code') {
             sceneCode = topic.code;
         }
@@ -478,21 +481,20 @@ export function validateVideoPlan(value) {
         if (scene.wiringStep !== undefined && (!Number.isInteger(scene.wiringStep) || scene.wiringStep < 0
             || scene.wiringStep > maxWiringStep || scene.kind !== 'circuit'))
             fail('VIDEO_PLAN_INVALID', 'Bước nối dây chưa hợp lệ.');
-        if (strictFocus && allowedKinds) {
+        const visualItems = scene.visualItems === undefined ? undefined : validateVisualItems(scene.visualItems);
+        if (strictFocus && !custom && allowedKinds) {
             if (focus === 'wiring' || focus === 'code' || focus.includes('-')) {
                 if (!allowedKinds.includes(scene.kind))
                     fail('VIDEO_FOCUS_MISMATCH', 'Kịch bản cần chỉ gồm đúng các phần đã yêu cầu.');
             }
-            if (!custom) {
-                const sceneText = [scene.title, scene.narration, ...scene.bullets].join(' ');
-                if (focus === 'wiring' || focus === 'code') assertVideoFocusContent(sceneText, focus);
-                else if (focus.includes('-')) {
-                    if (scene.kind === 'circuit') assertVideoFocusContent(sceneText, 'wiring');
-                    else if (scene.kind === 'code') assertVideoFocusContent(sceneText, 'code');
-                }
+            const sceneText = [scene.title, scene.narration, ...scene.bullets].join(' ');
+            if (focus === 'wiring' || focus === 'code') assertVideoFocusContent(sceneText, focus);
+            else if (focus.includes('-')) {
+                if (scene.kind === 'circuit') assertVideoFocusContent(sceneText, 'wiring');
+                else if (scene.kind === 'code') assertVideoFocusContent(sceneText, 'code');
             }
         }
-        return { id, kind: scene.kind, title: text(scene.title, 140, 'Tên cảnh'), narration: assertStemNarration(scene.narration, { topicId: topic.id }),
+        return { id, kind: scene.kind, title: text(scene.title, 140, 'Tên cảnh'), narration: assertStemNarration(scene.narration, { topicId: topic.id, custom }),
             bullets: scene.bullets.map(item => text(item, 180, 'Ý chính')),
             ...(scene.kind === 'code' ? { code: sceneCode } : {}),
             ...(codeFile ? { codeFile } : {}),
@@ -500,9 +502,10 @@ export function validateVideoPlan(value) {
             ...(scene.codeRange ? { codeRange: [...scene.codeRange] } : {}),
             ...(sceneWiring ? { wiring: sceneWiring } : {}),
             ...(scene.wiringStep !== undefined ? { wiringStep: scene.wiringStep } : {}),
+            ...(visualItems ? { visualItems } : {}),
             ...(scene.narrationSeconds !== undefined ? { narrationSeconds: scene.narrationSeconds } : {}) };
     });
-    if (strictFocus && focus.includes('-')) {
+    if (strictFocus && !custom && focus.includes('-')) {
         for (const requiredKind of allowedKinds) {
             if (!scenes.some(scene => scene.kind === requiredKind))
                 fail('VIDEO_FOCUS_MISMATCH', 'Kịch bản kết hợp cần có đủ tất cả các phần đã yêu cầu.');
@@ -517,7 +520,7 @@ export function validateVideoPlan(value) {
         if (!record(reference) || !topic.references.some(known => known.url === reference.url))
             fail('VIDEO_PLAN_INVALID', 'Nguồn tham khảo chưa nằm trong tài liệu của bài.');
     }
-    const title = assertStemNarration(text(value.title, 160, 'Tên video'), { topicId: topic.id });
+    const title = assertStemNarration(text(value.title, 160, 'Tên video'), { topicId: topic.id, custom });
     if (strictFocus && !custom && (focus === 'wiring' || focus === 'code')) assertVideoFocusContent(title, focus);
     return freeze({ version: 1, topicId: topic.id, title, ...(board ? { board } : {}), ...(custom ? { custom: true } : {}),
         language: 'vi', durationSeconds: actual, level: value.level, style: value.style, focus,

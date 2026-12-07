@@ -264,3 +264,27 @@ assert(drawn.some(value => value.includes('LED 1')));
 assert(drawn.some(value => value.includes('hcsr04-2led.ino')));
 assert(drawn.some(value => value.includes('LED2_PIN')));
 console.log('PASS custom AI STEM lessons: flexible hardware combinations (HC-SR04 + 2 LEDs, DHT11, servo, ESP32), dynamic schematic & custom code rendering');
+
+// Universal AI mode: ANY benign prompt (1 LED, Tam Cam story, etc.) goes freely through System Prompt + User Prompt.
+const tamCamReq = resolveVideoRequest({ topicId: 'arduino-led', focus: 'auto', mode: 'ai', durationSeconds: 60, description: 'Làm video kể chuyện Tấm Cám ngắn gọn 60 giây' });
+assert.equal(tamCamReq.isCustom, true);
+const oneLedReq = resolveVideoRequest({ topicId: 'arduino-led', focus: 'auto', mode: 'ai', durationSeconds: 60, description: 'Chỉ cách lắp 1 LED nhấp nháy trên Arduino' });
+assert.equal(oneLedReq.isCustom, true);
+const tamCamPlan = validateVideoPlan({
+ version: 1, topicId: 'arduino-led', custom: true, board: 'Truyện cổ tích Việt Nam',
+ title: 'Tóm tắt truyện cổ tích Tấm Cám', language: 'vi', durationSeconds: 60,
+ level: 'beginner', style: 'guided', focus: 'overview', focusPolicy: 'exclusive-v1',
+ description: 'Làm video kể chuyện Tấm Cám ngắn gọn 60 giây', origin: 'ai', references: [],
+ scenes: [
+  { id: 'scene-1', kind: 'story', title: 'Cô Tấm hiền lành và dì ghẻ', narration: 'Ngày xưa có cô Tấm mồ côi mẹ, sống cùng dì ghẻ và Cám. Tấm chăm chỉ nhưng luôn bị mẹ con Cám bắt nạt.', bullets: ['Tấm mồ côi mẹ từ nhỏ', 'Sống cùng dì ghẻ và Cám'], visualItems: [{ heading: 'Nhân vật Tấm', detail: 'Hiền lành, chăm chỉ làm việc nhà.' }, { heading: 'Mẹ con Cám', detail: 'Lười biếng và hay ganh ghét Tấm.' }], durationSeconds: 20 },
+  { id: 'scene-2', kind: 'story', title: 'Bụt giúp Tấm đi trẩy hội', narration: 'Nhờ Bụt giúp đỡ, Tấm có quần áo đẹp đi hội và đánh rơi chiếc hài. Nhà vua nhặt được hài và đón Tấm vào cung.', bullets: ['Bụt hiện lên giúp Tấm', 'Đánh rơi hài và vào cung'], visualItems: [{ heading: 'Ông Bụt', detail: 'Giúp Tấm nhặt thóc và có váy áo đẹp.' }, { heading: 'Chiếc hài', detail: 'Duyên lành đưa Tấm gặp nhà vua.' }], durationSeconds: 20 },
+  { id: 'scene-3', kind: 'story', title: 'Ở hiền gặp lành', narration: 'Trải qua nhiều thử thách hóa thân, Tấm trở về bên nhà vua. Câu chuyện gửi gắm bài học ở hiền gặp lành.', bullets: ['Vượt qua nhiều thử thách', 'Thông điệp ở hiền gặp lành'], visualItems: [{ heading: 'Kết thúc có hậu', detail: 'Tấm đoàn tụ và sống hạnh phúc.' }], durationSeconds: 20 },
+ ],
+});
+drawn.length = 0;
+at = 0;
+for (const scene of tamCamPlan.scenes) { renderVideoFrame(context, tamCamPlan, at + scene.durationSeconds / 2); at += scene.durationSeconds; }
+assert(drawn.some(value => value.includes('Truyện cổ tích Việt Nam')));
+assert(drawn.some(value => value.includes('Nhân vật Tấm')));
+assert(!drawn.some(value => value.includes('ATmega328P') || value.includes('HC-SR04')));
+console.log('PASS universal AI video studio: Tam Cam storytelling, 1 LED free-form prompt, visual story cards with zero forced hardware');

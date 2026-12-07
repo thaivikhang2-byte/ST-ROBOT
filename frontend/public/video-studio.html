@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="../src/assets/css/base.css">
   <link rel="stylesheet" href="../src/assets/css/layout.css">
   <link rel="stylesheet" href="../src/assets/css/components.css?v=guided-learning-v15">
-  <link rel="stylesheet" href="../src/modules/video-studio/video-studio.css?v=studio-v4">
+  <link rel="stylesheet" href="../src/modules/video-studio/video-studio.css?v=studio-v6">
 </head>
 <body>
   <a href="#main" class="skip-link">Chuyển đến nội dung chính</a>
@@ -31,9 +31,9 @@
       <section class="studio-card studio-config" aria-labelledby="studioConfigTitle">
         <div class="studio-section-heading"><span class="studio-step" aria-hidden="true">01</span><div><span class="studio-kicker">NỘI DUNG</span><h2 id="studioConfigTitle">Bạn muốn giảng bài nào?</h2></div></div>
         <form id="studioForm" method="post">
-          <div class="studio-field"><label for="studioTopic">Chủ đề</label><select id="studioTopic" name="topicId" required></select><p class="studio-hint">Bài có sẵn gồm LED Arduino, HC-SR04 và micro:bit. Chọn AI soạn kịch bản để yêu cầu tự do mọi mạch kết hợp (ví dụ: HC-SR04 + 2 LED, DHT11, servo…).</p></div>
+          <div class="studio-field"><label for="studioTopic">Chủ đề</label><select id="studioTopic" name="topicId" required></select><p class="studio-hint">Bài có sẵn dùng 3 mẫu STEM cố định. Chọn AI soạn kịch bản để nhập tự do bất kỳ yêu cầu nào (1 LED, 2 LED, viết code, khoa học, thậm chí kể chuyện Tấm Cám…).</p></div>
           <div class="studio-field"><label for="studioFocus">Video tập trung vào phần nào?</label><select id="studioFocus" name="focus"><option value="auto">Tự chọn theo mô tả</option><option value="overview">Toàn bộ bài học</option><option value="wiring">Lắp mạch từng bước</option><option value="code">Viết và giải thích code</option><option value="testing">Chạy thử và sửa lỗi</option><option value="wiring-code">Lắp mạch và viết code</option><option value="wiring-testing">Lắp mạch và chạy thử</option><option value="code-testing">Viết code và chạy thử</option></select></div>
-          <div class="studio-field"><label for="studioDescription">Bạn muốn video giải thích thế nào?</label><textarea id="studioDescription" name="description" rows="4" maxlength="1000" placeholder="Ví dụ: Chỉ cách lắp mạch HC-SR04 kết hợp với 2 LED nhấp nháy và viết code, hoặc làm cả code và lắp trên micro:bit."></textarea><p id="studioDescriptionHint" class="studio-hint">Mô tả giúp chọn trọng tâm bài học. Chọn AI để soạn kịch bản riêng theo yêu cầu.</p></div>
+          <div class="studio-field"><label for="studioDescription">Bạn muốn video giải thích thế nào?</label><textarea id="studioDescription" name="description" rows="4" maxlength="1000" placeholder="Nhập bất kỳ nội dung video nào bạn muốn: lắp 1 LED Arduino, HC-SR04 + 2 LED + code, giải thích định luật Newton, hay kể chuyện Tấm Cám..."></textarea><p id="studioDescriptionHint" class="studio-hint">Mô tả giúp chọn trọng tâm bài học. Chọn AI để soạn kịch bản riêng theo yêu cầu.</p></div>
           <div class="studio-form-grid">
             <div class="studio-field"><label for="studioDuration">Thời lượng dự kiến</label><select id="studioDuration" name="durationSeconds"><option value="30">30 giây</option><option value="60" selected>60 giây</option><option value="90">90 giây</option></select></div>
             <div class="studio-field"><label for="studioLevel">Trình độ</label><select id="studioLevel" name="level"><option value="beginner">Người mới</option><option value="intermediate">Đã biết cơ bản</option></select></div>
@@ -71,6 +71,6 @@
     </div>
   </main>
   <div id="footer-container"></div><div id="backtotop-container"></div><div id="chatbox-container"></div>
-  <script type="module" src="../src/app.js?v=video-studio-v4"></script>
+  <script type="module" src="../src/app.js?v=video-studio-v6"></script>
 </body>
 </html>

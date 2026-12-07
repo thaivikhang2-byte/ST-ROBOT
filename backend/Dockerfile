@@ -10,6 +10,7 @@ RUN --mount=type=secret,id=proxy_ca \
 COPY prisma.config.ts tsconfig*.json nest-cli.json jest.config.cjs ./
 COPY prisma ./prisma
 COPY scripts ./scripts
+COPY video-studio-core ./video-studio-core
 COPY src ./src
 RUN npm run prisma:generate && npm run build
 
