@@ -18,7 +18,10 @@ try {
   assert([30, 60, 90].includes(requestedDuration));
   const focus = process.env.VIDEO_STUDIO_TEST_FOCUS || 'overview';
   assert(['overview', 'wiring', 'code', 'testing'].includes(focus));
-  const plan = createCatalogPlan({ topicId: 'arduino-distance', durationSeconds: requestedDuration, focus, level: 'beginner', style: 'guided' });
+  const plan = createCatalogPlan({ topicId: process.env.VIDEO_STUDIO_TEST_TOPIC || 'arduino-distance',
+    description: process.env.VIDEO_STUDIO_TEST_DESCRIPTION || '', durationSeconds: requestedDuration, focus, level: 'beginner', style: 'guided' });
+  if (plan.focusPolicy === 'exclusive-v1' && plan.focus === 'wiring') assert(plan.scenes.every(scene => scene.kind === 'circuit' && !scene.code));
+  if (plan.focusPolicy === 'exclusive-v1' && plan.focus === 'code') assert(plan.scenes.every(scene => scene.kind === 'code' && scene.code.includes('pulseIn')));
   const result = await renderVideo(plan, { directory, signal: AbortSignal.timeout(450000), onProgress(value) {
     assert(value.progress >= lastProgress, 'Encoded work must report monotonic progress'); lastProgress = value.progress; phases.add(value.phase);
     if (value.stage !== lastStage) { lastStage = value.stage; console.log('Rendering stage:', lastStage); }

@@ -13,6 +13,7 @@ import { VideoStudioService } from './video-studio.service';
 import { VideoStudioTransport } from './video-studio.transport';
 import { DomainException } from '../../shared/sdk/errors/domain.exception';
 import { ErrorCode } from '../../shared/sdk/errors/error-codes.enum';
+import { videoPlanOutputBudget } from './video-studio-plan-parser';
 
 // Jest runs the backend as CommonJS. A fixed native-ESM Node process executes
 // the real shared validator rather than replacing its technical checks.
@@ -46,13 +47,13 @@ function fixture(focus = 'code') {
       try { return corePlan('validateVideoPlan', value); }
       catch { throw new DomainException('Fixture reviewed plan validation failed.', ErrorCode.VALIDATION_ERROR); }
     }) };
-  const selected = { id: 'fixture-chat-model', max_output_tokens: 1200 };
+  const selected = { id: 'fixture-chat-model', max_output_tokens: 1200, capabilities: ['chat'], context_tokens: 100000 };
   const registry = { select: jest.fn(async () => selected) };
   const generated = { title: 'Giảng Arduino theo yêu cầu', scenes: reviewed.scenes.map(scene => ({
-    id: scene.id, title: `Arduino: ${scene.title}`, narration: 'Kiểm tra đúng chân Arduino trước khi chạy chương trình.',
-    bullets: ['Dùng đúng mã và chân Arduino đã chọn.'],
+    id: scene.id, title: `Arduino: ${scene.title}`, narration: focus === 'wiring' ? 'Nối đúng đường dây trên Arduino và kiểm tra cực linh kiện.' : focus === 'code' ? 'Giải thích lệnh và biến trong đoạn mã Arduino đang hiển thị.' : 'Ghi kết quả kiểm thử Arduino theo điều kiện đã chọn.',
+    bullets: [focus === 'wiring' ? 'Đấu đúng dây của bài.' : focus === 'code' ? 'Đọc đúng lệnh trong đoạn mã.' : 'Ghi kết quả quan sát.'],
   })) };
-  const gateway = { chat: jest.fn(async () => ({ text: JSON.stringify(generated) })) };
+  const gateway = { chat: jest.fn(async (): Promise<{text: string; finishReason?: string}> => ({ text: JSON.stringify(generated) })) };
   const worker = { status: jest.fn(), configured: jest.fn(() => true), submit: jest.fn() };
   const service = new VideoStudioService(db as unknown as PrismaService, access as unknown as LearningAccessService,
     new ConfigService({ JWT_SECRET: 'fixture-video-plan-signing-key-with-at-least-32-characters' }),
@@ -86,7 +87,10 @@ describe('Video lesson AI planning policy', () => {
     for (const [index, scene] of f.reviewed.scenes.entries()) {
       expect(supplied.scenes[index]).toMatchObject({ id: scene.id, kind: scene.kind, durationSeconds: scene.durationSeconds,
         narrationWordBudget: Math.max(10, Math.floor(scene.durationSeconds * 3.5)) });
-      expect(supplied.scenes[index].code).toBe(scene.code);
+      expect(supplied.reviewedCode).toBe(f.reviewed.scenes.find(value => value.code)?.code);
+      expect(supplied.scenes[index].code).toBeUndefined();
+      expect(supplied.scenes[index].codeExcerpt).toBe(scene.code && scene.codeRange
+        ? scene.code.split('\n').slice(scene.codeRange[0] - 1, scene.codeRange[1]).join('\n') : scene.code);
       expect(supplied.scenes[index].codeRange).toEqual(scene.codeRange);
       expect(supplied.scenes[index].wiringStep).toBe(scene.wiringStep);
     }
@@ -95,10 +99,70 @@ describe('Video lesson AI planning policy', () => {
     expect(f.worker.submit).not.toHaveBeenCalled();
   });
 
-  it('caps a large model allowance at 2400 output tokens', async () => {
+  it('uses a duration-sized allowance within the selected model limit', async () => {
     const f = fixture(); f.selected.max_output_tokens = 8000;
     await f.service.plan(actor, f.dto);
-    expect((f.gateway.chat.mock.calls[0] as unknown as [unknown, {maxOutputTokens: number}])[1].maxOutputTokens).toBe(2400);
+    expect((f.gateway.chat.mock.calls[0] as unknown as [unknown, {maxOutputTokens: number}])[1].maxOutputTokens).toBe(videoPlanOutputBudget(f.reviewed, 8000));
+  });
+
+  it('sends the actual 90-second HC-SR04 assembly-only request as six wiring scenes despite stale LED/code controls', async () => {
+    const f = fixture('wiring'), description = 'chỉ hd lắp hcsr04,chỉ lắp mạch thôi ko chỉ code';
+    const dto: VideoStudioPlanDto = {...f.dto,topicId:'arduino-led',focus:'code',durationSeconds:90,description};
+    const reviewed = corePlan('createCatalogPlan',dto);
+    expect(reviewed.topicId).toBe('arduino-distance'); expect(reviewed.focus).toBe('wiring'); expect(reviewed.scenes).toHaveLength(6);
+    f.catalog.create.mockResolvedValue(reviewed); f.selected.max_output_tokens = 8000;
+    const generated = {title:'Lắp mạch HC-SR04 từng đường dây', scenes:reviewed.scenes.map(scene=>({
+      id:scene.id,title:scene.title,narration:scene.narration,bullets:scene.bullets,
+    }))};
+    f.gateway.chat.mockResolvedValue({text:'```json\n'+JSON.stringify(generated)+'\n```',finishReason:'stop'});
+    const {plan} = await f.service.plan(actor,dto);
+    expect(plan).toMatchObject({origin:'ai',topicId:'arduino-distance',focus:'wiring',durationSeconds:90});
+    expect(plan.scenes.every(scene=>scene.kind==='circuit'&&!scene.code)).toBe(true);
+    const request = (f.gateway.chat.mock.calls[0] as unknown as [unknown,{maxOutputTokens:number;messages:Array<{role:string;content:string}>}])[1];
+    const payload=JSON.parse(request.messages[1].content);
+    expect(payload).toMatchObject({topicId:'arduino-distance',focus:'wiring',description});
+    expect(payload).not.toHaveProperty('reviewedCode'); expect(payload.scenes).toHaveLength(6);
+    expect(payload.scenes.every((scene:Record<string,unknown>)=>!scene.code&&!scene.codeExcerpt&&!scene.codeRange)).toBe(true);
+    expect(request.maxOutputTokens).toBe(4200); expect(f.gateway.chat).toHaveBeenCalledTimes(1);
+    expect(f.worker.submit).not.toHaveBeenCalled();
+  });
+
+  it('accepts a complete 90-second AI script wrapped in explanatory text without making another call', async () => {
+    const f = fixture();
+    f.reviewed.durationSeconds = 90;
+    for (const scene of f.reviewed.scenes) scene.durationSeconds *= 3;
+    f.catalog.create.mockResolvedValue(f.reviewed);
+    f.selected.max_output_tokens = 8000;
+    f.gateway.chat.mockResolvedValue({ text: 'Kịch bản theo yêu cầu:\n```json\n' + JSON.stringify(f.generated) + '\n```', finishReason: 'stop' });
+    const result = await f.service.plan(actor, { ...f.dto, durationSeconds: 90 });
+    expect(result.plan.durationSeconds).toBe(90); expect(result.plan.origin).toBe('ai');
+    const request = (f.gateway.chat.mock.calls[0] as unknown as [unknown, {maxOutputTokens: number}])[1];
+    expect(request.maxOutputTokens).toBe(videoPlanOutputBudget(f.reviewed, 8000));
+    expect(request.maxOutputTokens).toBeGreaterThan(videoPlanOutputBudget({...f.reviewed, durationSeconds:60}, 8000));
+    expect(f.gateway.chat).toHaveBeenCalledTimes(1); expect(f.worker.submit).not.toHaveBeenCalled();
+  });
+
+  it.each(['output', 'context'])('rejects an insufficient %s limit before spending a provider call', async limit => {
+    const f = fixture();
+    if (limit === 'output') f.selected.max_output_tokens = 200;
+    else f.selected.context_tokens = 100;
+    await expect(f.service.plan(actor, f.dto)).rejects.toMatchObject({code:'VALIDATION_ERROR', message:expect.stringContaining('chưa đủ dung lượng')});
+    expect(f.gateway.chat).not.toHaveBeenCalled(); expect(f.worker.submit).not.toHaveBeenCalled();
+  });
+
+  it('uses provider JSON schema only when the registry declares structured output', async () => {
+    const f = fixture(); f.selected.capabilities.push('structured_output');
+    await f.service.plan(actor, f.dto);
+    const request = (f.gateway.chat.mock.calls[0] as unknown as [unknown, {structuredOutput?: {schema: {properties: {scenes: {items: {properties: {id: {enum: string[]}}}}}}}}])[1];
+    expect(request.structuredOutput?.schema.properties.scenes.items.properties.id.enum).toEqual(f.reviewed.scenes.map(scene=>scene.id));
+    const plain = fixture(); await plain.service.plan(actor, plain.dto);
+    expect((plain.gateway.chat.mock.calls[0] as unknown as [unknown, Record<string,unknown>])[1]).not.toHaveProperty('structuredOutput');
+  });
+
+  it.each(['length', 'max_tokens', 'MAX_TOKENS'])('reports %s as a cut-off answer without retrying AI or rendering a partial script', async finishReason => {
+    const f = fixture(); f.gateway.chat.mockResolvedValue({ text: JSON.stringify(f.generated).slice(0,-5), finishReason });
+    await expect(f.service.plan(actor, {...f.dto,durationSeconds:90})).rejects.toMatchObject({code:'VALIDATION_ERROR',message:expect.stringContaining('dang dở')});
+    expect(f.gateway.chat).toHaveBeenCalledTimes(1); expect(f.worker.submit).not.toHaveBeenCalled();
   });
 
   it.each(['code', 'wiring'])('applies requested titles, narration and bullets while preserving reviewed %s visuals and code', async focus => {
@@ -157,7 +221,7 @@ describe('Video lesson AI planning policy', () => {
   });
 
   it.each(['duplicate-id', 'missing-scene', 'extra-scene', 'unknown-id', 'blank-narration', 'non-string-narration',
-    'long-narration', 'excessive-word-count', 'blank-title', 'long-title', 'invalid-bullets', 'long-bullet', 'long-video-title', 'off-topic-video-title', 'invalid-json'])
+    'long-narration', 'excessive-word-count', 'blank-title', 'long-title', 'invalid-bullets', 'long-bullet', 'long-video-title', 'off-topic-video-title', 'missing-video-title', 'missing-scene-title', 'missing-scene-bullets', 'invalid-json'])
   ('rejects %s output without retrying AI or queuing a video', async scenario => {
     const f = fixture(), data = structuredClone(f.generated);
     switch (scenario) {
@@ -175,6 +239,9 @@ describe('Video lesson AI planning policy', () => {
       case 'long-bullet': data.scenes[0].bullets = ['x'.repeat(131)]; break;
       case 'long-video-title': data.title = 'x'.repeat(161); break;
       case 'off-topic-video-title': data.title = 'Video về bóng đá'; break;
+      case 'missing-video-title': delete (data as {title?:string}).title; break;
+      case 'missing-scene-title': delete (data.scenes[0] as {title?:string}).title; break;
+      case 'missing-scene-bullets': delete (data.scenes[0] as {bullets?:string[]}).bullets; break;
     }
     f.gateway.chat.mockResolvedValue({ text: scenario === 'invalid-json' ? 'not JSON' : JSON.stringify(data) });
     await expect(f.service.plan(actor, f.dto)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });

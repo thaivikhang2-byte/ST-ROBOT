@@ -42,7 +42,7 @@ async function main(){
   .overrideProvider(AiGatewayService).useValue({configurationStatus:async()=>({available:true}),chat:async(_actor,dto,_signal,_stream,_tools,policy)=>{
    aiCalls++;assert.equal(dto.allowFallback,false);assert.equal(policy.maxAttempts,1);assert(!dto.tools);
    const request=JSON.parse(dto.messages.at(-1).content);
-   return {text:JSON.stringify({scenes:request.scenes.map(scene=>({id:scene.id,narration:scene.narration}))})};
+   return {text:'Dưới đây là kịch bản:\n```json\n'+JSON.stringify({title:request.focus==='wiring'?'Lắp mạch HC-SR04 theo yêu cầu':'Giải thích mã đo khoảng cách HC-SR04',scenes:request.scenes.map(scene=>({id:scene.id,title:scene.title,bullets:scene.bullets,narration:scene.narration}))})+'\n```',finishReason:'stop'};
   }})
   .overrideProvider(AiRegistryService).useValue({select:async()=>({id:'fixture-model',max_output_tokens:2048})}).compile();
  app=module.createNestApplication({logger:false});
@@ -91,8 +91,13 @@ async function main(){
  const other=structuredClone(edited);other.title+=' changed';
  const otherProof=await call('/plans/authorize',{method:'POST',body:{plan:other}});
  await call('/jobs',{method:'POST',body:{plan:other,requestId,planToken:otherProof.planToken},status:409});
- const ai=await call('/plans',{method:'POST',body:{topicId:'arduino-led',durationSeconds:30,level:'beginner',style:'guided',mode:'ai',description:'Giải thích code Arduino từng bước cho người mới',focus:'code'}});
- assert.equal(ai.plan.origin,'ai');assert.equal(ai.plan.focus,'code');assert.equal(aiCalls,1);assert.equal(submitted,1);
+ const codeAi=await call('/plans',{method:'POST',body:{topicId:'arduino-led',durationSeconds:60,level:'beginner',style:'guided',mode:'ai',description:'Chỉ viết code cảm biến HC-SR04, không lắp mạch, không thêm phần kiểm thử',focus:'auto'}});
+ assert.equal(codeAi.plan.origin,'ai');assert.equal(codeAi.plan.focus,'code');assert.equal(codeAi.plan.topicId,'arduino-distance');
+ assert.equal(codeAi.plan.focusPolicy,'exclusive-v1');assert(codeAi.plan.scenes.every(scene=>scene.kind==='code'&&scene.code.includes('pulseIn')));
+ const ai=await call('/plans',{method:'POST',body:{topicId:'arduino-led',durationSeconds:90,level:'beginner',style:'guided',mode:'ai',description:'chỉ hd lắp hcsr04,chỉ lắp mạch thôi ko chỉ code',focus:'code'}});
+ assert.equal(ai.plan.origin,'ai');assert.equal(ai.plan.focus,'wiring');assert.equal(ai.plan.topicId,'arduino-distance');
+ assert.equal(ai.plan.focusPolicy,'exclusive-v1');assert.equal(ai.plan.scenes.length,6);assert(ai.plan.scenes.every(scene=>scene.kind==='circuit'&&!scene.code));
+ assert.equal(aiCalls,2);assert.equal(submitted,1);
  const aiJob=await call('/jobs',{method:'POST',body:{plan:ai.plan,planToken:ai.planToken,requestId:randomUUID()},status:201});
  let aiReady;
  for(let attempt=0;attempt<20;attempt++){
@@ -101,14 +106,14 @@ async function main(){
  }
  assert.equal(aiReady.status,'ready');assert.equal(aiReady.mode,'ai');
  assert((await call('/jobs/'+aiJob.id+'/video',{binary:true})).equals(sample),'An explicitly requested AI plan must also produce a privately downloadable MP4');
- assert.equal(aiCalls,1,'Rendering and downloading must never call AI again');
+ assert.equal(aiCalls,2,'Rendering and downloading must never call AI again');
  const second=await call('/jobs',{method:'POST',body:{...body,requestId:randomUUID()},status:201});
  const cancel=await call('/jobs/'+second.id,{method:'DELETE'});assert.equal(cancel.status,'cancelled');
  const again=await call('/jobs/'+second.id);assert.equal(again.status,'cancelled');
  const list=await call('/jobs');assert.equal(list.length,3);assert(list.every(row=>!('plan' in row)&&!('worker_id' in row)));
  await db.refreshToken.updateMany({where:{user_id:a.id},data:{is_revoked:true}});
  await call('/jobs/'+one.id+'/video',{status:401});
- console.log('PASS video studio fullstack: migrated PostgreSQL, real Nest/JWT ownership, signed edited plans, single AI gateway call, concurrent idempotency, private MP4 bytes, cancellation and session revocation; no paid provider calls');
+ console.log('PASS video studio fullstack: migrated PostgreSQL, real Nest/JWT ownership, signed edited plans, explicit AI gateway calls for 60s code and exact 90s wiring request, concurrent idempotency, private MP4 bytes, cancellation and session revocation; no paid provider calls');
 }
 main().catch(error=>{console.error(error?.name||'Error',String(error?.message||'Video verification failed').replace(/postgres(?:ql)?:\/\/\S+/g,'[redacted]').slice(0,700));process.exitCode=1;}).finally(async()=>{
  if(app)await app.close();if(worker)await worker.close();

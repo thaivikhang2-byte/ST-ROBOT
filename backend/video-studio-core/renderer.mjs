@@ -1,4 +1,4 @@
-import { getTopic, validateVideoPlan, getCaptionCues } from './catalog.mjs';
+import { getTopic, validateVideoPlan, getCaptionCues } from './catalog.mjs?v=studio-v3';
 
 const C = { background: '#071523', panel: '#102639', raised: '#18384c', line: '#2a4d61',
     white: '#f1f7fa', muted: '#abc3cf', teal: '#56dfca', blue: '#6fbaff', yellow: '#ffd77e', red: '#ff8292' };
@@ -95,7 +95,7 @@ function drawDistance(ctx, time, step) {
     ['VCC','TRIG','ECHO','GND'].forEach((name, i) => label(ctx, name, sx + 2 + i * 60, sy + 101, 13, C.white, '700'));
     label(ctx, 'HC-SR04', sx + 71, sy - 17, 24, C.white, '700');
     const wave = (time % 2) / 2;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; step === undefined && i < 3; i++) {
         const r = 20 + ((wave + i / 3) % 1) * 70;
         ctx.beginPath(); ctx.arc(sx + 119, sy - 10, r, -2.3, -.84);
         ctx.strokeStyle = `rgba(86,223,202,${.7 - r / 145})`; ctx.lineWidth = 3; ctx.stroke();
@@ -103,13 +103,13 @@ function drawDistance(ctx, time, step) {
     label(ctx, 'Uno: 5V · Trig D9 · Echo D10', 103, 493, 23, C.white, '700');
     label(ctx, 'Màu dây dùng để phân biệt đường nối', 103, 524, 16, C.muted);
 }
-function drawMicrobit(ctx, time) {
+function drawMicrobit(ctx, time, assembling = false) {
     const x = 247, y = 210, w = 320, h = 270;
     box(ctx, x, y, w, h, '#172c42', 24, '#83a8c0');
     box(ctx, x + 140, y - 12, 48, 30, '#b5c4ce', 4);
     const heart = ['01010','11111','11111','01110','00100'];
     for (let row = 0; row < 5; row++) for (let col = 0; col < 5; col++) {
-        const lit = heart[row][col] === '1' && time % 1 < .5;
+        const lit = !assembling && heart[row][col] === '1' && time % 1 < .5;
         box(ctx, x + 99 + col * 29, y + 52 + row * 29, 15, 15, lit ? '#ff727e' : '#29445b', 3);
     }
     for (const [bx, name] of [[x + 37,'A'],[x + 270,'B']]) {
@@ -124,7 +124,7 @@ function drawMicrobit(ctx, time) {
 function diagram(ctx, plan, time, scene) {
     if (plan.topicId === 'arduino-led') drawLed(ctx, time, scene.wiringStep);
     else if (plan.topicId === 'arduino-distance') drawDistance(ctx, time, scene.wiringStep);
-    else drawMicrobit(ctx, time);
+    else drawMicrobit(ctx, time, plan.focus === 'wiring');
 }
 function drawCode(ctx, plan, scene, progress) {
     const source = getTopic(plan.topicId).code.split('\n');
@@ -133,7 +133,7 @@ function drawCode(ctx, plan, scene, progress) {
     const offset = range ? Math.max(0, Math.min(source.length - Math.min(limit, source.length), range[0] - 2))
         : source.length > limit ? Math.min(source.length - limit, Math.floor(progress * (source.length - limit + 1))) : 0;
     box(ctx, 68, 184, 731, 370, '#08121f', 14, C.line);
-    label(ctx, plan.topicId === 'microbit-led' ? 'main.py · MicroPython' : 'sketch.ino · Arduino Uno', 87, 214, 16, C.muted);
+    label(ctx, plan.topicId === 'microbit-led' ? 'heart.py · micro:bit MicroPython' : plan.topicId === 'arduino-distance' ? 'hc-sr04.ino · Arduino Uno' : 'led-blink.ino · Arduino Uno', 87, 214, 16, C.muted);
     const highlight = Math.floor(progress * limit) % Math.min(limit, source.length);
     source.slice(offset, offset + limit).forEach((value, index) => {
         const y = 246 + index * (range ? 24 : 20);
@@ -209,7 +209,7 @@ function drawNormalizedFrame(ctx, normalized, cues, timeSeconds = 0, { width = 1
         if (index === sceneIndex) box(ctx, 44+index*segment, 143, Math.max(1,(segment-7)*progress), 5, C.teal, 2);
     });
     box(ctx, 44, 171, 765, 397, C.panel, 16);
-    if (scene.kind === 'code' || normalized.focus === 'code') drawCode(ctx, normalized, scene, progress);
+    if (scene.kind === 'code') drawCode(ctx, normalized, scene, progress);
     else if (scene.kind === 'experiment') drawExperiment(ctx, normalized, progress);
     else diagram(ctx, normalized, time, scene);
     drawAside(ctx, scene, normalized, sceneIndex);

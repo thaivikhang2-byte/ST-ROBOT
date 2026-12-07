@@ -5,12 +5,12 @@
 Trang mới là `frontend/public/video-studio.html`, có liên kết **Tạo video** trên thanh điều hướng và trong trang Học liệu.
 
 - Tạo và xem trước bài giảng có sơ đồ chuyển động cho ba chủ đề đã biên soạn: LED Arduino Uno, cảm biến khoảng cách HC-SR04 và màn hình LED micro:bit.
-- Chọn thời lượng 30/60/90 giây, trình độ và trọng tâm: tổng quan, lắp mạch, viết/giải thích code hoặc kiểm thử. Chế độ tự chọn suy ra trọng tâm từ mô tả; lựa chọn trực tiếp được ưu tiên.
+- Chọn thời lượng 30/60/90 giây, trình độ và trọng tâm: tổng quan, lắp mạch, viết/giải thích code hoặc kiểm thử. Công cụ nhận diện bài và trọng tâm trong mô tả; yêu cầu rõ “chỉ lắp mạch” hoặc “chỉ giải thích code” được ưu tiên nếu ô chọn còn giữ nội dung cũ.
 - Tải kịch bản, phụ đề và bản dự án để giữ riêng. Bản video do trình duyệt xuất được ghi rõ định dạng và khả năng có âm thanh.
 - Khi đăng nhập và có cấu hình AI phù hợp, nhờ model đang có soạn tiêu đề, ý chính và lời giảng theo mô tả, đúng trọng tâm và hình minh họa. Chỉ gọi AI một lần khi người dùng chủ động bấm tạo bản xem trước; không tự dựng thêm video.
 - Khi kết nối dịch vụ dựng riêng, tạo MP4 có giọng neural tiếng Việt VAIS1000/Piper chạy ngoại tuyến và phụ đề. Mô hình được đóng gói khi xây dựng dịch vụ; không cần khóa TTS, không tốn credit theo số lượt đọc. Đây là giọng tổng hợp, không phải giọng nhân bản. Nguồn và giấy phép: [VOICE-NOTICE.md](../video-studio-worker/VOICE-NOTICE.md).
 
-Chế độ mẫu không tự dùng credit AI. Ba bài đã chọn là phạm vi nội dung của bản đầu; mô tả dùng để điều chỉnh cách giảng, không tự tạo bài kỹ thuật bất kỳ ngoài danh mục. Sơ đồ và mã kỹ thuật được giữ theo nội dung đã kiểm chứng.
+Khi AI sẵn sàng và bạn chưa chọn chế độ, giao diện ưu tiên AI; chỉ gọi model sau khi bấm tạo bản xem trước. Nếu chọn Bài có sẵn, nội dung không được gắn nhãn AI. Chế độ mẫu không tự dùng credit AI. Ba bài đã chọn là phạm vi nội dung của bản đầu; mô tả dùng để điều chỉnh cách giảng, không tự tạo bài kỹ thuật bất kỳ ngoài danh mục. Sơ đồ và mã kỹ thuật được giữ theo nội dung đã kiểm chứng.
 
 ## 1. Cập nhật web và backend
 
@@ -112,3 +112,11 @@ Kiểm thử repository không dùng credit AI thật, không thay đổi tài k
 ## Cập nhật dịch vụ đã chạy
 
 Không cần tạo Blueprint thứ hai hoặc thay secret. Triển khai **latest commit** cho cả `strobot-video-studio` và `strobot-backend`, chờ hai dịch vụ Live; cập nhật frontend rồi nhấn Ctrl + F5. Giọng mới chỉ áp dụng cho những video tạo sau lần cập nhật. Tệp cũ có thể mất khi dịch vụ khởi động lại; kịch bản và lịch sử trong tài khoản vẫn được giữ để xuất lại.
+
+## Yêu cầu đúng phần cần học
+
+- `chỉ hd lắp hcsr04,chỉ lắp mạch thôi ko chỉ code`: nhận bài HC-SR04 và chỉ dựng các cảnh chuẩn bị, nối 5V/VCC, D9/TRIG, D10/ECHO, GND và đối chiếu đường nối. Không thêm cảnh code hoặc nạp chương trình.
+- `Chỉ giải thích từng dòng code HC-SR04, không hướng dẫn lắp mạch`: hiển thị mã đo khoảng cách bằng Trig, Echo và pulseIn, không dùng mã LED.
+- Nếu yêu cầu hoặc thời lượng đã thay đổi, hoặc lượt AI thất bại, khung cũ có nhãn **Bản trước chưa cập nhật** và bị khóa xuất. Tạo bản xem trước thành công rồi mới xuất, hoặc chủ động mở lại hồ sơ/lịch sử để dùng bản cũ.
+
+Phản hồi AI có JSON được bọc trong khung định dạng hoặc lời dẫn vẫn được đọc nếu còn nguyên vẹn. Phản hồi bị cắt, thiếu cảnh hoặc thiếu tiêu đề/lời giảng/ý chính sẽ không được tự ghép hay thay bằng bài mẫu. Công cụ báo riêng trường hợp chạm giới hạn đầu ra; không gọi AI lại hoặc tự tạo MP4. Model có khai báo hỗ trợ JSON Schema được yêu cầu trả đúng cấu trúc ngay từ đầu.

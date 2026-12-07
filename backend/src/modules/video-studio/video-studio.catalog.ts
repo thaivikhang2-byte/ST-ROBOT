@@ -10,7 +10,7 @@ export interface VideoStudioScene {
 }
 export interface VideoStudioPlan {
   version: number; topicId: string; title: string; language: string; durationSeconds: number;
-  level: string; style: string; focus?: string; description?: string; origin: 'catalog' | 'ai'; scenes: VideoStudioScene[];
+  level: string; style: string; focus?: string; focusPolicy?: string; description?: string; origin: 'catalog' | 'ai'; scenes: VideoStudioScene[];
   references: Array<{ title: string; url: string }>;
 }
 type Core = {
@@ -28,10 +28,16 @@ export class VideoStudioCatalog {
   private load() {
     return this.core ??= importNative(pathToFileURL(resolve(__dirname, '../../../video-studio-core/index.mjs')).href);
   }
+  private invalid(error: unknown, fallback: string) {
+    const value = error as { code?: unknown; message?: unknown } | undefined;
+    const message = typeof value?.code === 'string' && /^VIDEO_[A-Z_]+$/.test(value.code)
+      && typeof value.message === 'string' && value.message.length <= 500 ? value.message : fallback;
+    return new DomainException(message, ErrorCode.VALIDATION_ERROR);
+  }
   async topics() { return (await this.load()).TOPICS; }
   async create(input: unknown) {
     try { return (await this.load()).createCatalogPlan(input && typeof input === 'object' ? { ...input } : input); }
-    catch { throw new DomainException('Chọn chủ đề STEM Robotics được hỗ trợ và mô tả trong phạm vi bài học.', ErrorCode.VALIDATION_ERROR); }
+    catch (error) { throw this.invalid(error, 'Chọn chủ đề STEM Robotics được hỗ trợ và mô tả trong phạm vi bài học.'); }
   }
   async validate(value: unknown): Promise<VideoStudioPlan> {
     if (!value || typeof value !== 'object' || Buffer.byteLength(JSON.stringify(value)) > 60000)
@@ -41,6 +47,6 @@ export class VideoStudioCatalog {
       const plan = core.validateVideoPlan(value);
       for (const scene of plan.scenes) core.assertStemNarration([scene.title, scene.narration, ...scene.bullets].join('\n'), { topicId: plan.topicId });
       return plan;
-    } catch { throw new DomainException('Kịch bản cần thuộc STEM Robotics, giữ sơ đồ và mã mẫu đã kiểm chứng, đúng giới hạn của video.', ErrorCode.VALIDATION_ERROR); }
+    } catch (error) { throw this.invalid(error, 'Kịch bản cần thuộc STEM Robotics, giữ sơ đồ và mã mẫu đã kiểm chứng, đúng giới hạn của video.'); }
   }
 }

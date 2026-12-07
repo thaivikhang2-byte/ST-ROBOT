@@ -1,12 +1,12 @@
 import { learnerSync } from './services/LearnerSyncService.js';
 import { warmAccountConnection } from './services/AccountConnectionWarmup.js';
-import { Navbar } from './components/navbar/index.js?v=video-studio-v2';
+import { Navbar } from './components/navbar/index.js?v=video-studio-v3';
 import { Footer } from './components/footer/index.js?v=copy-v4';
 import { Chatbox } from './components/chatbox/index.js?v=managed-images-v2';
 import { BackToTop } from './components/backtotop/index.js';
 import { ThemeService } from './services/ThemeService.js';
 import { Router } from './router/Router.js?v=page-perf-v1';
-import { ROUTES } from './constants/routes.js?v=video-studio-v2';
+import { ROUTES } from './constants/routes.js?v=video-studio-v3';
 
 class App {
     constructor() {
@@ -25,7 +25,7 @@ class App {
             { path: ROUTES.ASSESSMENT, loadController: () => import('./modules/assessment/AssessmentController.js?v=copy-v4').then(module => module.AssessmentController) },
             { path: ROUTES.DANG_KY, loadController: () => import('./modules/dangky/DangKyController.js?v=guided-learning-v15').then(module => module.DangKyController) },
             { path: ROUTES.HOC_LIEU, loadController: () => import('./modules/hoclieu/CatalogController.js?v=lesson-code-v5').then(module => module.CatalogController) },
-            { path: ROUTES.VIDEO_STUDIO, loadController: () => import('./modules/video-studio/VideoStudioPage.js?v=video-studio-v2').then(module => module.VideoStudioPage) }
+            { path: ROUTES.VIDEO_STUDIO, loadController: () => import('./modules/video-studio/VideoStudioPage.js?v=video-studio-v3').then(module => module.VideoStudioPage) }
         ]);
     }
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { TOPICS, createCatalogPlan, validateVideoPlan, getTopic, getCaptionCues, getVideoTimeline, assertStemRequest, createVideoRenderer } from '../frontend/src/modules/video-studio/core/index.mjs';
+import { TOPICS, createCatalogPlan, validateVideoPlan, getTopic, getCaptionCues, getVideoTimeline, assertStemRequest, resolveVideoRequest, createVideoRenderer, renderVideoFrame } from '../frontend/src/modules/video-studio/core/index.mjs';
 for (const topic of TOPICS) for (const durationSeconds of [30,60,90]) for (const style of ['guided','concise']) for (const level of ['beginner','intermediate']) {
     const plan = createCatalogPlan({topicId:topic.id,durationSeconds,style,level,focus:'overview',description:'Giải thích chậm cho người mới, nhấn mạnh cách nối dây.'});
     assert.equal(plan.origin,'catalog'); assert.equal(plan.durationSeconds,durationSeconds);
@@ -35,7 +35,10 @@ for (const topic of TOPICS) for (const focus of ['overview','wiring','code','tes
         assert(plan.scenes.filter(scene=>scene.kind==='code').every(scene=>scene.codeRange?.length===2));
     }
     if(focus==='wiring' && topic.wiring.length) {
-        assert.deepEqual(plan.scenes.filter(scene=>scene.kind==='circuit').map(scene=>scene.wiringStep),topic.wiring.map((_,i)=>i+1));
+        assert.deepEqual(plan.scenes.slice(1,-1).map(scene=>scene.wiringStep),topic.wiring.map((_,i)=>i+1));
+        assert(plan.scenes.every(scene=>scene.kind==='circuit'));
+        assert.equal(plan.scenes[0].wiringStep,0);
+        assert.equal(plan.scenes.at(-1).wiringStep,topic.wiring.length);
         assert(!plan.scenes.some(scene=>scene.kind==='code'));
     }
     if(focus==='testing') assert.equal(plan.scenes.filter(scene=>scene.kind==='experiment').length,3);
@@ -60,3 +63,74 @@ assert(microCode.scenes.some(scene=>scene.narration.includes('display.clear')));
 assert(!microCode.scenes.some(scene=>/display\. |Image\. /.test(scene.narration)));
 
 assert.throws(()=>validateVideoPlan({...sample,title:'Video về bóng đá'}),{code:'VIDEO_TOPIC_OUT_OF_SCOPE'});
+
+for(const topic of TOPICS) {
+ const wiring=createCatalogPlan({topicId:topic.id,focus:'wiring',durationSeconds:90});
+ assert.equal(wiring.focusPolicy,'exclusive-v1');
+ assert(wiring.scenes.every(scene=>scene.kind==='circuit'&&!scene.code&&!scene.codeRange));
+ assert(!/code|lập trình|chương trình|mã nguồn|nạp mã|nạp chương trình|Serial|pinMode|digitalWrite|pulseIn/i.test(wiring.scenes.map(scene=>[scene.title,scene.narration,...scene.bullets].join(' ')).join(' ')));
+ const code=createCatalogPlan({topicId:topic.id,focus:'code',durationSeconds:90});
+ assert.equal(code.scenes.length,3);assert(code.scenes.every(scene=>scene.kind==='code'&&scene.code===topic.code&&scene.codeRange));
+ assert(!code.scenes.some(scene=>/tự sửa|chạy thử|lắp mạch/i.test(scene.title)));
+ assert.throws(()=>validateVideoPlan({...wiring,scenes:wiring.scenes.map((scene,i)=>i?scene:{...scene,narration:'Tiếp theo hãy viết code Arduino.'})}),{code:'VIDEO_FOCUS_MISMATCH'});
+ assert.throws(()=>validateVideoPlan({...code,scenes:code.scenes.map((scene,i)=>i?scene:{...scene,kind:'intro',codeRange:undefined})}),{code:'VIDEO_FOCUS_MISMATCH'});
+ const legacy={...code,focusPolicy:undefined,scenes:code.scenes.map((scene,i)=>i?scene:{...scene,kind:'intro',codeRange:undefined})};
+ assert.equal(validateVideoPlan(legacy).scenes[0].kind,'intro','Existing stored project format remains importable');
+}
+for(const [description,expectedTopic,expectedFocus] of [
+ ['Chỉ giải thích code cảm biến HC-SR04','arduino-distance','code'],
+ ['Chỉ hướng dẫn lắp mặt cảm biến khoảng cách Arduino','arduino-distance','wiring'],
+ ['Chỉ hướng dẫn nối dây siêu âm, bỏ phần code','arduino-distance','wiring'],
+ ['Viết code trái tim micro:bit','microbit-led','code'],
+ ['Không dùng HC-SR04, chỉ giải thích code micro:bit','microbit-led','code'],
+]) {
+ const request=resolveVideoRequest({topicId:'arduino-led',focus:'code',description});
+ assert.equal(request.topicId,expectedTopic,description);assert.equal(request.focus,expectedFocus,description);
+ const plan=createCatalogPlan({topicId:'arduino-led',focus:'code',description});
+ assert.equal(plan.topicId,expectedTopic);assert.equal(plan.focus,expectedFocus);
+ assert(plan.scenes.every(scene=>expectedFocus==='wiring'?scene.kind==='circuit':scene.kind==='code'));
+}
+assert.equal(resolveVideoRequest({topicId:'arduino-led',focus:'code',description:'Hướng dẫn lắp mạch, không cần code'}).focus,'wiring');
+for(const description of ['Viết code cảm biến DHT11','Lắp servo Arduino','Code micro:bit đo HC-SR04','Code HC-SR04 điều khiển LED theo khoảng cách','Viết code cảm biến DHT-11'])
+ assert.throws(()=>createCatalogPlan({topicId:'arduino-led',description}),{code:'VIDEO_TOPIC_UNSUPPORTED'});
+assert.throws(()=>createCatalogPlan({topicId:'arduino-led',description:'Chỉ giải thích code cảm biến'}),{code:'VIDEO_TOPIC_AMBIGUOUS'});
+console.log('PASS exact request scope: reviewed sensor topic resolution, exclusive/negative focus, wiring-only and code-only scenes, cross-focus refusal and legacy projects');
+
+// Inspect the actual plain-text drawing calls: the wiring film never renders a
+// code editor; sensor-code films use their own sketch rather than an LED sketch.
+const drawn=[];
+const context=new Proxy({fillText(value){drawn.push(String(value));},measureText(value){return {width:String(value).length*8};}},
+ {get(target,key){return key in target?target[key]:()=>{};},set(target,key,value){target[key]=value;return true;}});
+const exactWiring=createCatalogPlan({topicId:'arduino-led',description:'Chỉ lắp mạch HC-SR04, không viết code',durationSeconds:90});
+let at=0;
+for(const scene of exactWiring.scenes){renderVideoFrame(context,exactWiring,at+scene.durationSeconds/2);at+=scene.durationSeconds;}
+assert(!drawn.some(value=>/\.ino|\.py|pinMode|digitalWrite|pulseIn|void setup|LED_PIN/.test(value)));
+drawn.length=0;
+const exactCode=createCatalogPlan({topicId:'arduino-led',description:'Chỉ giải thích code HC-SR04',durationSeconds:90});
+at=0;
+for(const scene of exactCode.scenes){renderVideoFrame(context,exactCode,at+scene.durationSeconds/2);at+=scene.durationSeconds;}
+assert(drawn.some(value=>value.includes('hc-sr04.ino')));assert(drawn.some(value=>value.includes('pulseIn')));
+assert(!drawn.some(value=>value.includes('LED_PIN')||value.includes('led-blink.ino')));
+console.log('PASS rendered focus: every wiring scene draws only circuit graphics; sensor-code scenes display HC-SR04 source and no LED sketch');
+
+assert.throws(()=>validateVideoPlan({...codePlan,scenes:codePlan.scenes.map((scene,i)=>i?scene:{...scene,narration:'Tiếp theo nối D9 vào TRIG.'})}),{code:'VIDEO_FOCUS_MISMATCH'});
+const wiringPlan=createCatalogPlan({topicId:'arduino-distance',focus:'wiring'});
+assert.throws(()=>validateVideoPlan({...wiringPlan,title:'Viết code cho HC-SR04'}),{code:'VIDEO_FOCUS_MISMATCH'});
+
+for(const narration of ['Nạp chương trình vào bo rồi chạy thử mạch.','Mở Serial Monitor để đọc số đo.','Cắm USB rồi dùng thước để đo.'])
+ assert.throws(()=>validateVideoPlan({...codePlan,scenes:codePlan.scenes.map((scene,i)=>i?scene:{...scene,narration})}),{code:'VIDEO_FOCUS_MISMATCH'});
+assert.doesNotThrow(()=>validateVideoPlan({...codePlan,scenes:codePlan.scenes.map((scene,i)=>i?scene:{...scene,narration:'pinMode đặt D8 thành đầu ra. Serial.begin mở cổng nối tiếp.'})}));
+
+for(const description of ['Giải thích từng dòng code Arduino cho người mới.','Chỉ giải thích từng dòng code cảm biến HC-SR04.']) {
+ const plan=createCatalogPlan({topicId:'arduino-led',description});
+ assert.equal(plan.focus,'code');
+ assert.equal(plan.topicId,description.includes('HC-SR04')?'arduino-distance':'arduino-led');
+}
+assert.throws(()=>createCatalogPlan({topicId:'arduino-led',description:'Lập trình động cơ Arduino.'}),{code:'VIDEO_TOPIC_UNSUPPORTED'});
+
+for(const focus of ['auto','code','wiring']) {
+ const actual=createCatalogPlan({topicId:'arduino-led',durationSeconds:90,focus,description:'chỉ hd lắp hcsr04,chỉ lắp mạch thôi ko chỉ code'});
+ assert.equal(actual.topicId,'arduino-distance');assert.equal(actual.focus,'wiring');assert.equal(actual.durationSeconds,90);
+ assert.equal(actual.scenes.length,6);assert(actual.scenes.every(scene=>scene.kind==='circuit'&&!scene.code));
+ assert.throws(()=>validateVideoPlan({...actual,title:'Giải thích mã đo khoảng cách HC-SR04'}),{code:'VIDEO_FOCUS_MISMATCH'});
+}
