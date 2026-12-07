@@ -1,7 +1,7 @@
 import { accountService } from '../../services/AccountService.js';
-import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v3';
-import { TOPICS, resolveVideoRequest, createCatalogPlan, validateVideoPlan, getVideoDuration, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v3';
-import { followVideoJob } from './VideoJobPolling.js?v=studio-v3';
+import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v4';
+import { TOPICS, resolveVideoRequest, createCatalogPlan, validateVideoPlan, getVideoDuration, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v4';
+import { followVideoJob } from './VideoJobPolling.js?v=studio-v4';
 
 const node = (tag, text, className) => {
     const element = document.createElement(tag);

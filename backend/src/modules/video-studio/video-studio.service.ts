@@ -161,31 +161,48 @@ export class VideoStudioService {
     if (customMode) {
       if (!Array.isArray(rewritten) || rewritten.length < 3 || rewritten.length > 8)
         throw invalid('AI cần trả về từ 3 đến 8 cảnh cho bài học theo yêu cầu.');
+      const allowedKinds = ({
+        wiring: ['circuit'],
+        code: ['code'],
+        testing: ['experiment'],
+        'wiring-code': ['circuit', 'code'],
+        'wiring-testing': ['circuit', 'experiment'],
+        'code-testing': ['code', 'experiment'],
+      } as Record<string, string[]>)[canonical.focus || 'overview'] || ['intro', 'circuit', 'code', 'experiment', 'recap'];
       const rawBoard = typeof (data as { board?: unknown }).board === 'string' && (data as { board: string }).board.trim()
         ? (data as { board: string }).board.trim().slice(0, 80) : undefined;
-      const rawCode = typeof (data as { code?: unknown }).code === 'string' && (data as { code: string }).code.trim()
-        ? (data as { code: string }).code.replace(/\r\n/g, '\n').trimEnd() : undefined;
-      const rawCodeFile = typeof (data as { codeFile?: unknown }).codeFile === 'string'
-        && /^[a-zA-Z0-9._-]{1,60}$/.test((data as { codeFile: string }).codeFile.trim())
-        ? (data as { codeFile: string }).codeFile.trim() : undefined;
-      const rawWiring = Array.isArray((data as { wiring?: unknown }).wiring)
-        ? (data as { wiring: unknown[] }).wiring.slice(0, 12)
-          .filter((item): item is { from: string; to: string } => Boolean(item && typeof item === 'object'
-            && typeof (item as { from?: unknown }).from === 'string' && (item as { from: string }).from.trim()
-            && typeof (item as { to?: unknown }).to === 'string' && (item as { to: string }).to.trim()))
-          .map(item => ({ from: item.from.trim().slice(0, 60), to: item.to.trim().slice(0, 60) }))
-        : [];
+      const sceneCodeFallback = rewritten.find(row => row && typeof row === 'object' && typeof (row as { code?: unknown }).code === 'string' && (row as { code: string }).code.trim()) as { code?: string; codeFile?: string } | undefined;
+      const rawCodeSource = typeof (data as { code?: unknown }).code === 'string' && (data as { code: string }).code.trim()
+        ? (data as { code: string }).code : sceneCodeFallback?.code;
+      const rawCode = rawCodeSource ? rawCodeSource.replace(/\r\n/g, '\n').trimEnd().slice(0, 4500) : undefined;
+      const candidateCodeFile = typeof (data as { codeFile?: unknown }).codeFile === 'string' ? (data as { codeFile: string }).codeFile.trim() : sceneCodeFallback?.codeFile?.trim();
+      const rawCodeFile = candidateCodeFile && /^[a-zA-Z0-9._-]{1,60}$/.test(candidateCodeFile) ? candidateCodeFile : undefined;
+      const sceneWiringFallback = rewritten.find(row => row && typeof row === 'object' && Array.isArray((row as { wiring?: unknown }).wiring) && (row as { wiring: unknown[] }).wiring.length) as { wiring?: unknown[] } | undefined;
+      const rawWiringSource = Array.isArray((data as { wiring?: unknown }).wiring) && (data as { wiring: unknown[] }).wiring.length
+        ? (data as { wiring: unknown[] }).wiring : (sceneWiringFallback?.wiring || []);
+      const rawWiring = rawWiringSource.slice(0, 12)
+        .filter((item): item is { from: string; to: string } => Boolean(item && typeof item === 'object'
+          && typeof (item as { from?: unknown }).from === 'string' && (item as { from: string }).from.trim()
+          && typeof (item as { to?: unknown }).to === 'string' && (item as { to: string }).to.trim()))
+        .map(item => ({ from: item.from.trim().slice(0, 60), to: item.to.trim().slice(0, 60) }));
       const codeLines = rawCode ? rawCode.split('\n').length : 0;
       let used = 0;
       const scenes = rewritten.map((row, index) => {
         if (!row || typeof row !== 'object') throw invalid('Cảnh AI trả về chưa hợp lệ.');
         const item = row as Record<string, unknown>;
-        const kind = typeof item.kind === 'string' && ['intro', 'circuit', 'code', 'experiment', 'recap'].includes(item.kind) ? item.kind : '';
-        const title = item.title, narration = item.narration, bullets = item.bullets;
-        if (!kind || typeof title !== 'string' || !title.trim() || title.length > 140
-          || typeof narration !== 'string' || !narration.trim() || narration.length > 600
-          || !Array.isArray(bullets) || bullets.length < 1 || bullets.length > 3
-          || bullets.some(value => typeof value !== 'string' || !value.trim() || value.length > 130))
+        let kind = typeof item.kind === 'string' && ['intro', 'circuit', 'code', 'experiment', 'recap'].includes(item.kind) ? item.kind : allowedKinds[0];
+        if (!allowedKinds.includes(kind)) {
+          if (kind === 'intro') kind = allowedKinds[0];
+          else if (kind === 'recap') kind = allowedKinds[allowedKinds.length - 1];
+          else if (allowedKinds.includes('code') && (item.codeRange || item.code)) kind = 'code';
+          else if (allowedKinds.includes('circuit') && (item.wiringStep !== undefined || item.wiring)) kind = 'circuit';
+          else kind = index < Math.ceil(rewritten.length / 2) ? allowedKinds[0] : allowedKinds[allowedKinds.length - 1];
+        }
+        const rawTitle = typeof item.title === 'string' ? item.title.trim().slice(0, 140) : '';
+        const rawNarration = typeof item.narration === 'string' ? item.narration.trim().slice(0, 600) : '';
+        const rawBullets = Array.isArray(item.bullets)
+          ? item.bullets.filter(v => typeof v === 'string' && v.trim()).slice(0, 3).map(v => String(v).trim().slice(0, 130)) : [];
+        if (!rawTitle || !rawNarration || !rawBullets.length)
           throw invalid('AI chưa trả về đầy đủ nội dung cảnh hợp lệ. Bản xem trước trước đó vẫn được giữ.');
         const durationSeconds = index === rewritten.length - 1
           ? Math.max(1, Math.round((canonical.durationSeconds - used) * 10) / 10)
@@ -203,8 +220,8 @@ export class VideoStudioService {
           wiringStep = Math.max(0, Math.min(rawWiring.length, Math.floor(item.wiringStep)));
         }
         return {
-          id: `scene-${index + 1}`, kind, title: title.trim(), narration: narration.trim(),
-          bullets: bullets.map(value => String(value).trim()), durationSeconds,
+          id: `scene-${index + 1}`, kind, title: rawTitle, narration: rawNarration,
+          bullets: rawBullets, durationSeconds,
           ...(kind === 'code' && rawCode ? { code: rawCode, ...(rawCodeFile ? { codeFile: rawCodeFile } : {}), ...(codeRange ? { codeRange } : {}) } : {}),
           ...(kind === 'circuit' && rawWiring.length ? { wiring: rawWiring, ...(wiringStep !== undefined ? { wiringStep } : {}) } : {}),
         };

@@ -73,6 +73,14 @@ export function parseVideoPlanResponse(result: Pick<AiResult, 'text'> & Partial<
 /** JSON mode is enabled only for a registry model that declares this capability. */
 export function videoPlanOutputSchema(plan: VideoStudioPlan) {
   if (plan.custom) {
+    const allowedKinds = ({
+      wiring: ['circuit'],
+      code: ['code'],
+      testing: ['experiment'],
+      'wiring-code': ['circuit', 'code'],
+      'wiring-testing': ['circuit', 'experiment'],
+      'code-testing': ['code', 'experiment'],
+    } as Record<string, string[]>)[plan.focus || 'overview'] || ['intro', 'circuit', 'code', 'experiment', 'recap'];
     return { name: 'strobot_custom_video_lesson', schema: { type: 'object', additionalProperties: false,
       required: ['title', 'board', 'scenes'], properties: {
         title: { type: 'string', maxLength: 160 },
@@ -84,7 +92,7 @@ export function videoPlanOutputSchema(plan: VideoStudioPlan) {
         scenes: { type: 'array', minItems: 3, maxItems: 8,
           items: { type: 'object', additionalProperties: false, required: ['id', 'kind', 'title', 'narration', 'bullets'], properties: {
             id: { type: 'string', maxLength: 40 },
-            kind: { type: 'string', enum: ['intro', 'circuit', 'code', 'experiment', 'recap'] },
+            kind: { type: 'string', enum: allowedKinds },
             title: { type: 'string', maxLength: 140 },
             narration: { type: 'string', maxLength: 600 },
             bullets: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', maxLength: 130 } },
