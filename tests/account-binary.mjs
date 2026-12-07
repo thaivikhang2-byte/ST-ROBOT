@@ -99,7 +99,7 @@ for (const stage of ['fetch', 'stream']) {
         return new Response(new ReadableStream({ cancel() { cancelled++; } }), { headers: { 'content-type': 'video/mp4' } });
     });
     const start = performance.now();
-    await assert.rejects(service.requestBlob(path, { timeoutMs: 30 }), { code: 'REQUEST_ABORTED' });
+    await assert.rejects(service.requestBlob(path, { timeoutMs: 30 }), { code: 'VIDEO_STUDIO_DOWNLOAD_TIMEOUT' });
     assert(performance.now() - start < 500, stage + ' ignores AbortSignal but local deadline settles');
     assert.equal(captured.aborted, true);
     if (stage === 'stream') assert.equal(cancelled, 1);
@@ -118,4 +118,48 @@ for (const stage of ['fetch', 'stream']) {
     const service = fixture(async () => response);
     await assert.rejects(service.requestBlob(path), { code: 'INVALID_RESPONSE' });
 }
-console.log('PASS private binary download: bounded MP4 stream, MIME/signature/size checks, one token refresh, exact API origin, session/owner changes, abort/deadline and redirect guards');
+{
+    const progress = [];
+    const service = fixture(async () => new Response(new ReadableStream({ start(controller) {
+        controller.enqueue(bytes.slice(0, 10)); controller.enqueue(bytes.slice(10)); controller.close();
+    } }), { headers: { 'content-type': 'video/mp4', 'content-length': String(bytes.length) } }));
+    assert.equal((await service.requestBlob(path, { onProgress: value => progress.push(value) })).size, bytes.length);
+    assert.deepEqual(progress, [
+        { receivedBytes: 0, totalBytes: 40, percent: 0 },
+        { receivedBytes: 10, totalBytes: 40, percent: 25 },
+        { receivedBytes: 40, totalBytes: 40, percent: 100 },
+    ]);
+    assert.equal((await service.requestBlob(path, { onProgress() { throw Error('display failure'); } })).size, bytes.length);
+    await assert.rejects(service.requestBlob(path, { onProgress: true }), { code: 'INVALID_REQUEST' });
+}
+{
+    const progress = [], service = fixture(async () => mp4());
+    await service.requestBlob(path, { onProgress: value => progress.push(value) });
+    assert.equal(progress.at(-1).receivedBytes, 40);
+    assert.equal(progress.at(-1).totalBytes, null); assert.equal(progress.at(-1).percent, null);
+}
+for (const code of ['VIDEO_STUDIO_JOB_EXPIRED', 'VIDEO_STUDIO_DOWNLOAD_TIMEOUT', 'VIDEO_STUDIO_WORKER_BUSY']) {
+    const service = fixture(async () => new Response(JSON.stringify({ success: false, message: 'private upstream text',
+        error: { code: 'SERVICE_UNAVAILABLE', details: { workerCode: code } } }),
+    { status: code.endsWith('EXPIRED') ? 410 : 503, headers: { 'content-type': 'application/json' } }));
+    await assert.rejects(service.requestBlob(path), error => {
+        assert.equal(error.code, code); assert(!error.message.includes('private upstream text')); return true;
+    });
+}
+for (const scenario of ['oversized-json', 'unknown-code', 'not-ready']) {
+    let cancelled = 0;
+    const service = fixture(async () => {
+        if (scenario === 'oversized-json') return new Response(new ReadableStream({ start(controller) {
+            controller.enqueue(new TextEncoder().encode('x'.repeat(9000)));
+        }, cancel() { cancelled++; } }), { status: 503, headers: { 'content-type': 'application/json' } });
+        return new Response(JSON.stringify({ success: false, message: 'private internal detail',
+            error: { details: { workerCode: '__proto__' } } }), { status: scenario === 'not-ready' ? 409 : 503,
+            headers: { 'content-type': 'application/json' } });
+    });
+    await assert.rejects(service.requestBlob(path), error => {
+        assert.equal(error.code, scenario === 'not-ready' ? 'FILE_NOT_READY' : 'HTTP_ERROR');
+        assert(!error.message.includes('private internal detail')); return true;
+    });
+    if (scenario === 'oversized-json') assert.equal(cancelled, 1);
+}
+console.log('PASS private binary download: bounded MP4/error streams, real byte progress, typed retryable failures, MIME/signature/size checks, one token refresh, exact origin/session guards and abort/deadline');

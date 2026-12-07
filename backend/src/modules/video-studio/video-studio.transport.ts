@@ -17,7 +17,8 @@ const object = (value: unknown): value is Record<string, unknown> => !!value && 
 
 export type VideoStudioWorkerCode = 'VIDEO_STUDIO_NOT_CONFIGURED' | 'VIDEO_STUDIO_WORKER_UNAVAILABLE'
   | 'VIDEO_STUDIO_WORKER_AUTH' | 'VIDEO_STUDIO_WORKER_BUSY' | 'VIDEO_STUDIO_RESPONSE_INVALID'
-  | 'VIDEO_STUDIO_JOB_EXPIRED' | 'VIDEO_STUDIO_REQUEST_CANCELLED' | 'VIDEO_STUDIO_REQUEST_INVALID';
+  | 'VIDEO_STUDIO_JOB_EXPIRED' | 'VIDEO_STUDIO_REQUEST_CANCELLED' | 'VIDEO_STUDIO_REQUEST_INVALID'
+  | 'VIDEO_STUDIO_DOWNLOAD_TIMEOUT';
 
 /** Stable, public failure classification. Upstream messages and URLs never escape. */
 export class VideoStudioWorkerError extends DomainException {
@@ -93,24 +94,37 @@ export class VideoStudioTransport implements OnModuleDestroy {
       throw unavailable();
     }
   }
-  private async bytes(response: Response, maximum: number): Promise<Buffer> {
+  private async bytes(response: Response, maximum: number, signal?: AbortSignal): Promise<Buffer> {
     const length = response.headers.get('content-length');
-    if (!response.body || length && (!/^\d+$/.test(length) || Number(length) > maximum)) {
+    if (!response.body || length !== null && (!/^\d+$/.test(length) || !Number.isSafeInteger(Number(length)) || Number(length) > maximum)) {
       await response.body?.cancel(); throw invalidResponse();
     }
     const reader = response.body.getReader(), chunks: Uint8Array[] = [];
     let size = 0;
+    let stop: (() => void) | undefined;
+    const interrupted = new Promise<never>((_, reject) => {
+      stop = () => { void reader.cancel().catch(() => {}); reject(cancelled()); };
+      signal?.addEventListener('abort', stop, { once: true });
+      if (signal?.aborted) stop();
+    });
+    interrupted.catch(() => {});
     try {
       while (true) {
-        const part = await reader.read(); if (part.done) break;
+        const part = await Promise.race([reader.read(), interrupted]);
+        if (signal?.aborted) throw cancelled();
+        if (part.done) break;
         size += part.value.byteLength;
         if (size > maximum) { await reader.cancel(); throw invalidResponse(); }
         chunks.push(part.value);
       }
+      if (length !== null && size !== Number(length)) throw invalidResponse();
     } catch (error) {
       if (error instanceof VideoStudioWorkerError) throw error;
       throw unavailable();
-    } finally { reader.releaseLock(); }
+    } finally {
+      if (stop) signal?.removeEventListener('abort', stop);
+      try { reader.releaseLock(); } catch { /* A cancelled transport may retain a pending read. */ }
+    }
     return Buffer.concat(chunks, size);
   }
   private async json(response: Response, maximum = JSON_BYTES): Promise<Record<string, unknown>> {
@@ -212,13 +226,22 @@ export class VideoStudioTransport implements OnModuleDestroy {
   }
   async video(id: string, signal?: AbortSignal): Promise<Buffer> {
     const config = this.requireSettings();
-    const response = await this.response(config, '/jobs/' + this.requireId(id) + '/video', 'GET', this.signal(signal, 60000));
-    await this.accepted(response);
-    if (!/^video\/mp4(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) { await response.body?.cancel(); throw invalidResponse(); }
-    const bytes = await this.bytes(response, VIDEO_STUDIO_DOWNLOAD_BYTES);
-    if (bytes.length < 24 || bytes.subarray(4, 8).toString('ascii') !== 'ftyp'
-      || !['isom', 'iso2', 'mp41', 'mp42', 'avc1', 'M4V '].includes(bytes.subarray(8, 12).toString('ascii'))) throw invalidResponse();
-    return bytes;
+    // This includes the complete body, not only receipt of HTTP headers. The
+    // browser allows 180s for status + transfer, so a slow valid file can finish.
+    const deadline = this.signal(signal, 120000);
+    try {
+      const response = await this.response(config, '/jobs/' + this.requireId(id) + '/video', 'GET', deadline);
+      await this.accepted(response);
+      if (!/^video\/mp4(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) { await response.body?.cancel(); throw invalidResponse(); }
+      const bytes = await this.bytes(response, VIDEO_STUDIO_DOWNLOAD_BYTES, deadline);
+      if (bytes.length < 24 || bytes.subarray(4, 8).toString('ascii') !== 'ftyp'
+        || !['isom', 'iso2', 'mp41', 'mp42', 'avc1', 'M4V '].includes(bytes.subarray(8, 12).toString('ascii'))) throw invalidResponse();
+      return bytes;
+    } catch (error) {
+      if (deadline.aborted && !signal?.aborted) throw new VideoStudioWorkerError('VIDEO_STUDIO_DOWNLOAD_TIMEOUT',
+        'Tải video quá thời gian cho phép. Bấm Tải MP4 lại; không cần tạo video mới.', HttpStatus.REQUEST_TIMEOUT);
+      throw error;
+    }
   }
   async cancel(id: string, signal?: AbortSignal): Promise<void> {
     const config = this.requireSettings();

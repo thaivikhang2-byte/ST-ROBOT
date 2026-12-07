@@ -3,11 +3,26 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test test/*.test.mjs",
     "test:render": "node test/real-render.mjs"
   },
-  "dependencies": { "@napi-rs/canvas": "0.1.80" }
+  "dependencies": {
+    "@napi-rs/canvas": "0.1.80",
+    "sherpa-onnx-node": "1.12.20"
+  },
+  "overrides": {
+    "sherpa-onnx-node": {
+      "sherpa-onnx-win-x64": "1.12.20",
+      "sherpa-onnx-win-ia32": "1.12.20",
+      "sherpa-onnx-darwin-x64": "1.12.20",
+      "sherpa-onnx-darwin-arm64": "1.12.20",
+      "sherpa-onnx-linux-x64": "1.12.20",
+      "sherpa-onnx-linux-arm64": "1.12.20"
+    }
+  }
 }

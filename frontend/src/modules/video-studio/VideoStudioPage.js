@@ -1,6 +1,7 @@
 import { accountService } from '../../services/AccountService.js';
-import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v1';
-import { TOPICS, createCatalogPlan, validateVideoPlan, getVideoDuration, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v1';
+import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v2';
+import { TOPICS, createCatalogPlan, validateVideoPlan, getVideoDuration, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v2';
+import { followVideoJob } from './VideoJobPolling.js?v=studio-v2';
 
 const node = (tag, text, className) => {
     const element = document.createElement(tag);
@@ -84,14 +85,10 @@ export async function recordSilentVideo(value, { signal, onProgress = () => {} }
     }
 }
 
-const sleep = (ms, signal) => new Promise((resolve, reject) => {
-    const finish = (callback, value) => { clearTimeout(timer); signal?.removeEventListener('abort', cancel); callback(value); };
-    const cancel = () => finish(reject, aborted());
-    const timer = setTimeout(() => finish(resolve), ms);
-    signal?.addEventListener('abort', cancel, { once: true });
-    if (signal?.aborted) cancel();
-});
 const jobState = job => ({ submitting: 'Đang kết nối bộ dựng', queued: 'Đang chờ dựng', rendering: 'Đang dựng video', ready: 'Sẵn sàng', failed: 'Chưa tạo được video', cancelled: 'Đã hủy' }[job.status] || 'Chưa rõ trạng thái');
+const jobPhase = job => job.status !== 'rendering' ? jobState(job) : ({ speech: 'Đang tạo giọng đọc', frames: 'Đang dựng hình', encoding: 'Đang ghép hình và tiếng', verifying: 'Đang kiểm tra tệp MP4' }[job.phase]
+    || (job.progress < 30 ? 'Đang tạo giọng đọc' : job.progress < 90 ? 'Đang dựng hình' : 'Đang hoàn thiện MP4'));
+const focusName = focus => ({ overview: 'Toàn bộ bài học', wiring: 'Lắp mạch', code: 'Viết và giải thích code', testing: 'Chạy thử và sửa lỗi' }[focus] || 'Toàn bộ bài học');
 const randomId = () => {
     if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
     const bytes = crypto.getRandomValues(new Uint8Array(16)); bytes[6] = bytes[6] & 15 | 64; bytes[8] = bytes[8] & 63 | 128;
@@ -134,10 +131,12 @@ export class VideoStudioPage {
     message(text, error = false) { const host = this.$('studioGlobalStatus'); host.textContent = text; host.dataset.kind = error ? 'error' : 'info'; }
     readInput() {
         return { topicId: this.$('studioTopic').value, description: this.$('studioDescription').value.trim(),
+            focus: this.$('studioFocus').value,
             durationSeconds: Number(this.$('studioDuration').value), level: this.$('studioLevel').value, style: this.$('studioStyle').value };
     }
     current(ticket, signal) { return ticket === this.scope && !signal?.aborted; }
     signedIn() { return Boolean(this.account.user?.id && !this.account.sessionOffline); }
+    hasPendingJob() { return Boolean(this.activeJob || this.jobs.some(job => ['submitting', 'queued', 'rendering'].includes(job.status))); }
     renderAccount() {
         const next = JSON.stringify([this.account.user?.id || null, this.account.sessionVersion, Boolean(this.account.sessionOffline)]);
         if (this.scope === next) { this.controls(); return; }
@@ -163,36 +162,38 @@ export class VideoStudioPage {
         for (const input of this.$('studioForm').querySelectorAll('input,textarea,select,button')) input.disabled = locked;
         const ai = this.$('studioForm').querySelector('[name=mode][value=ai]');
         ai.disabled = locked || !this.signedIn() || !this.serviceStatus.aiAvailable;
-        if (ai.disabled && ai.checked) this.$('studioForm').querySelector('[name=mode][value=catalog]').checked = true;
+        if ((!this.signedIn() || !this.serviceStatus.aiAvailable) && ai.checked) this.$('studioForm').querySelector('[name=mode][value=catalog]').checked = true;
         this.$('studioDescriptionHint').textContent = ai.checked
-            ? 'AI áp dụng mô tả để viết lời giảng trong phạm vi bài STEM Robotics đã chọn.'
-            : 'Mô tả tùy biến được áp dụng khi chọn AI. Với bài có sẵn, bạn sửa lời giảng trực tiếp ở từng cảnh.';
+            ? 'AI soạn lời giảng theo yêu cầu và trọng tâm bạn chọn. Chỉ gọi AI khi bấm tạo bản xem trước.'
+            : 'Hệ thống chọn trọng tâm từ mô tả và sắp xếp bài có sẵn theo phần bạn muốn học. Chọn AI để soạn lời giảng riêng.';
         this.$('studioAiHint').textContent = !this.signedIn() ? 'Đăng nhập để kiểm tra khả năng tạo lời giảng bằng AI.'
             : this.serviceStatus.aiAvailable ? 'Dùng hạn mức AI của tài khoản khi bạn bấm Tạo bản xem trước.' : 'AI viết lời giảng chưa được bật cho tài khoản. Bạn vẫn chỉnh được bài có sẵn.';
-        this.$('studioCreate').textContent = this.busy === 'ai' ? 'Đang soạn lời giảng…' : 'Tạo bản xem trước →';
+        this.$('studioCreate').textContent = this.busy === 'ai' ? 'Đang soạn lời giảng…' : ai.checked ? 'Nhờ AI soạn bản xem trước →' : 'Tạo bản xem trước →';
         for (const id of ['studioScript', 'studioSubtitles', 'studioProject', 'studioPlay', 'studioSeek']) this.$(id).disabled = locked || !valid;
         for (const textarea of this.$('studioScenes').querySelectorAll('textarea')) textarea.disabled = locked;
         const canWebm = Boolean(silentWebmType() && typeof HTMLCanvasElement.prototype.captureStream === 'function');
         this.$('studioWebm').disabled = locked || !valid || !canWebm || this.plan.durationSeconds > 90;
         this.$('studioWebmHint').textContent = !canWebm ? 'Trình duyệt chưa hỗ trợ ghi WebM. Dùng Chrome hoặc Edge trên máy tính.'
             : this.plan?.durationSeconds > 90 ? 'Video trên 90 giây cần xuất bằng MP4.' : 'Ghi theo thời gian thật; video 60 giây cần khoảng 60 giây để xuất.';
-        this.$('studioRender').disabled = locked || !valid || !this.signedIn() || !this.serviceStatus.renderAvailable || Boolean(this.activeJob);
+        this.$('studioRender').disabled = locked || !valid || !this.signedIn() || !this.serviceStatus.renderAvailable || this.hasPendingJob();
         this.$('studioRenderHint').textContent = !this.signedIn() ? 'Đăng nhập để tạo MP4 và lưu theo tài khoản.'
             : !this.serviceStatus.renderAvailable ? 'Xuất MP4 có giọng đọc chưa được bật. Bạn vẫn có thể xem trước, tải WebM và kịch bản.'
-                : this.activeJob ? 'Video đang được dựng. Bạn có thể tiếp tục xem trước trong lúc chờ.' : 'Giọng hệ thống tiếng Việt. Video được dựng ở nền và lưu trong danh sách của bạn.';
+                : this.hasPendingJob() ? 'Bạn có video đang xử lý. Bấm Tải lại ở danh sách để theo dõi tiếp; có thể xem trước trong lúc chờ.' : 'Giọng đọc tiếng Việt. Video được dựng ở nền và lưu trong danh sách của bạn; không cần khóa API giọng nói riêng.';
         const admin = this.account.user?.isEmailVerified && this.account.user?.permissions?.includes('ai:manage')
             && this.account.user?.roles?.some(role => role.group === 'MANAGER' && role.scopeType === 'SYSTEM');
         this.$('studioSetupLink').hidden = !this.signedIn() || !admin || this.serviceStatus.renderAvailable;
         this.$('studioRefreshJobs').disabled = locked || !this.signedIn();
         this.$('studioImport').disabled = locked;
+        this.$('studioCancelExport').textContent = this.busy === 'mp4-download' ? 'Hủy tải' : 'Hủy xuất';
     }
     setPlan(value, edited = false) {
         this.plan = validateVideoPlan(value); this.planRevision++; this.invalidEditors.clear(); this.pause(); this.position = 0;
         this.$('studioTopic').value = this.plan.topicId; this.$('studioLevel').value = this.plan.level; this.$('studioStyle').value = this.plan.style;
+        if (edited) this.$('studioFocus').value = this.plan.focus || 'overview';
         if ([30, 60, 90].includes(this.plan.durationSeconds)) this.$('studioDuration').value = String(this.plan.durationSeconds);
         this.$('studioOrigin').textContent = `${this.plan.origin === 'ai' ? 'Lời giảng AI' : 'Bài có sẵn'}${edited ? ' · đã chỉnh sửa' : ''}`;
         this.$('studioPlanTitle').textContent = this.plan.title;
-        this.$('studioPlanSummary').textContent = `${this.plan.scenes.length} cảnh · ${Math.round(this.plan.durationSeconds)} giây · Tiếng Việt. Mở từng cảnh để chỉnh lời giảng.`;
+        this.$('studioPlanSummary').textContent = `${this.plan.scenes.length} cảnh · ${Math.round(this.plan.durationSeconds)} giây · ${focusName(this.plan.focus)}. Mở từng cảnh để chỉnh lời giảng.`;
         this.$('studioSeek').max = String(getVideoDuration(this.plan));
         this.$('studioScenes').replaceChildren();
         for (const [index, scene] of this.plan.scenes.entries()) {
@@ -260,7 +261,7 @@ export class VideoStudioPage {
             } else {
                 this.setPlan(catalogPlan); this.message('Đã tạo bản xem trước từ bài có sẵn. Bạn có thể sửa lời giảng ở từng cảnh rồi xuất video.');
             }
-        } catch (error) { if (this.current(ticket)) this.message(videoStudioErrorMessage(error), true); }
+        } catch (error) { if (this.current(ticket)) this.message(videoStudioErrorMessage(error) + (mode === 'ai' ? ' Bản xem trước cũ được giữ lại. Hệ thống không tự gọi lại AI hoặc tự tạo MP4.' : ''), true); }
         finally { if (this.current(ticket)) { this.busy = ''; this.operation = null; this.controls(); } }
     }
     exportText(extension, content, mime) { if (!this.plan || this.invalidEditors.size || this.busy) return; this.downloadBlob(new Blob(['\ufeff', content], { type: mime }), `${this.plan.topicId}.${extension}`); }
@@ -304,7 +305,7 @@ export class VideoStudioPage {
         finally { if (this.current(ticket)) { this.busy = ''; this.operation = null; this.$('studioExportProgress').hidden = Boolean(!this.activeJob); this.controls(); } }
     }
     async renderMp4() {
-        if (!this.plan || this.invalidEditors.size || this.busy || this.activeJob || !this.serviceStatus.renderAvailable) return;
+        if (!this.plan || this.invalidEditors.size || this.busy || this.hasPendingJob() || !this.serviceStatus.renderAvailable) return;
         const controller = new AbortController(), ticket = this.scope; this.operation = controller; this.busy = 'mp4-submit'; this.controls();
         this.progress('Đang chuẩn bị dịch vụ xuất MP4 có giọng đọc…');
         try {
@@ -324,7 +325,7 @@ export class VideoStudioPage {
         try {
             const jobs = await this.client.jobs(signal);
             if (!this.current(ticket, signal)) return;
-            this.jobs = jobs; this.renderJobs();
+            this.jobs = jobs; this.renderJobs(); this.controls();
             const active = jobs.find(job => ['submitting', 'queued', 'rendering'].includes(job.status));
             if (active && !this.activeJob && !this.busy) void this.pollJob(active.id);
         } catch (error) { if (this.current(ticket, signal)) this.$('studioLibraryHint').textContent = videoStudioErrorMessage(error); }
@@ -338,13 +339,16 @@ export class VideoStudioPage {
             const row = node('article', undefined, 'studio-job'), info = node('div'), actions = node('div', undefined, 'studio-job-actions');
             info.append(node('h3', job.title));
             const expiry = job.expiresAt && Number.isFinite(Date.parse(job.expiresAt)) ? ` · Lưu đến ${new Date(job.expiresAt).toLocaleString('vi-VN')}` : '';
-            info.append(node('p', jobState(job) + (job.status === 'rendering' ? ` · ${Math.round(job.progress)}%` : '')
+            info.append(node('p', `${job.mode === 'ai' ? 'Lời giảng AI' : 'Bài có sẵn'} · ` + jobPhase(job) + (job.status === 'rendering' ? ` · ${Math.round(job.progress)}%` : '')
                 + (job.status === 'ready' && job.durationSeconds ? ` · ${Math.round(job.durationSeconds)} giây` : '') + expiry));
             if (job.status === 'failed') info.append(node('p', ({
                 VIDEO_STUDIO_JOB_EXPIRED: 'Tệp hoặc phiên dựng đã hết hạn. Mở lại kịch bản để xuất một lượt mới.',
                 VIDEO_STUDIO_NARRATION_TOO_LONG: 'Lời giảng dài hơn giới hạn dựng video. Rút gọn lời giảng ở từng cảnh rồi xuất lại.',
                 VIDEO_STUDIO_RENDER_TIMEOUT: 'Dịch vụ chưa dựng xong trong thời hạn. Kịch bản vẫn được giữ để xuất lại.',
                 VIDEO_STUDIO_MEDIA_INVALID: 'Tệp chưa vượt qua kiểm tra hình và tiếng. Chưa có video hoàn chỉnh để tải.',
+                VIDEO_STUDIO_VOICE_UNAVAILABLE: 'Bộ giọng đọc chưa sẵn sàng. Người quản trị cần triển khai lại dịch vụ video bản mới.',
+                VIDEO_STUDIO_VOICE_TIMEOUT: 'Chưa tạo giọng đọc kịp thời hạn. Rút gọn lời giảng hoặc chọn thời lượng ngắn hơn rồi xuất lại.',
+                VIDEO_STUDIO_NARRATION_INVALID: 'Lời giảng chưa phù hợp để đọc. Kiểm tra từng cảnh rồi xuất lại.',
             })[job.errorCode] || 'Video chưa hoàn tất. Bản xem trước vẫn dùng được; kiểm tra kết nối rồi tạo lại khi sẵn sàng.'));
             if (['ready', 'failed', 'cancelled'].includes(job.status)) {
                 const open = node('button', 'Mở kịch bản', 'studio-text-button'); open.type = 'button';
@@ -362,30 +366,45 @@ export class VideoStudioPage {
     }
     async pollJob(id) {
         this.pollAbort?.abort(); const controller = new AbortController(); this.pollAbort = controller;
-        const ticket = this.scope; this.activeJob = id; this.controls(); const began = Date.now();
+        const ticket = this.scope; this.activeJob = id; this.controls();
         try {
-            while (Date.now() - began < 8 * 60 * 1000) {
-                if (document.hidden) { await sleep(2500, controller.signal); continue; }
-                const job = await this.client.job(id, controller.signal);
-                if (!this.current(ticket, controller.signal)) return;
-                this.putJob(job); this.progress(`${jobState(job)}${job.status === 'rendering' ? ' · ' + Math.round(job.progress) + '%' : ''}`, job.progress);
-                if (['ready', 'failed', 'cancelled'].includes(job.status)) {
-                    this.$('studioExportStatus').textContent = job.status === 'ready' ? 'Video MP4 có giọng đọc đã sẵn sàng. Bấm Tải MP4 trong danh sách bên dưới.'
-                        : job.status === 'cancelled' ? 'Đã hủy yêu cầu dựng video.' : 'Video chưa tạo được. Bạn vẫn giữ được bản xem trước và hồ sơ bài giảng.';
-                    return;
-                }
-                await sleep(2500, controller.signal);
+            const job = await followVideoJob(this.client, id, {
+                signal: controller.signal, isCurrent: () => this.current(ticket), isHidden: () => document.hidden,
+                onJob: (job, timing) => {
+                    this.putJob(job);
+                    if (this.busy === 'mp4-download') return;
+                    const elapsed = job.elapsedSeconds ?? timing.elapsedSeconds;
+                    const waiting = job.status === 'queued' && job.queuePosition > 0 ? ` · Vị trí chờ ${job.queuePosition}` : '';
+                    this.progress(`${jobPhase(job)}${job.status === 'rendering' ? ' · ' + Math.round(job.progress) + '%' : ''}${waiting} · Đã chờ ${clock(elapsed)}`, job.progress);
+                    this.$('studioExportStatus').textContent = job.status === 'rendering'
+                        ? 'Đây là tiến độ dựng video trên máy chủ. Khi hoàn tất, nút Tải MP4 sẽ xuất hiện trong danh sách.' : 'Đã nhận yêu cầu. Không cần tạo lại hoặc gọi lại AI trong lúc chờ.';
+                },
+                onRetry: ({ delayMs, elapsedSeconds }) => {
+                    if (this.busy === 'mp4-download') return;
+                    this.progress(`Đang kết nối lại để đọc tiến độ · Đã chờ ${clock(elapsedSeconds)}`);
+                    this.$('studioExportStatus').textContent = `Mạng hoặc dịch vụ đang chậm. Kiểm tra trạng thái lại sau ${Math.ceil(delayMs / 1000)} giây; không gửi lại yêu cầu dựng video.`;
+                },
+            });
+            if (!this.current(ticket, controller.signal)) return;
+            this.$('studioExportStatus').textContent = job.status === 'ready' ? 'Video MP4 có giọng đọc đã sẵn sàng. Bấm Tải MP4 trong danh sách bên dưới.'
+                : job.status === 'cancelled' ? 'Đã hủy yêu cầu dựng video.' : 'Video chưa tạo được. Xem nguyên nhân trong danh sách; mở lại kịch bản để chỉnh và xuất lại.';
+        } catch (error) {
+            if (this.current(ticket) && !controller.signal.aborted) this.$('studioExportStatus').textContent = videoStudioErrorMessage(error)
+                + (error.code === 'STUDIO_POLL_TIMEOUT' ? '' : ' Bấm Tải lại trong Video đã tạo để tiếp tục kiểm tra; không cần tạo video mới.');
+        } finally {
+            if (this.current(ticket) && this.pollAbort === controller) {
+                this.activeJob = null; this.pollAbort = null;
+                if (this.busy !== 'mp4-download') this.$('studioExportProgress').hidden = true;
+                this.controls();
             }
-            this.$('studioExportStatus').textContent = videoStudioErrorMessage({ code: 'STUDIO_POLL_TIMEOUT' });
-        } catch (error) { if (this.current(ticket) && !controller.signal.aborted) this.$('studioExportStatus').textContent = videoStudioErrorMessage(error); }
-        finally { if (this.current(ticket) && this.pollAbort === controller) { this.activeJob = null; this.pollAbort = null; this.$('studioExportProgress').hidden = true; this.controls(); } }
+        }
     }
     async cancelJob(id) {
         const ticket = this.scope;
         try { const job = await this.client.cancel(id, this.scopeAbort.signal); if (this.current(ticket)) { this.putJob(job); if (this.activeJob === id) { this.pollAbort?.abort(); this.$('studioExportStatus').textContent = 'Đã hủy yêu cầu dựng video.'; } } }
         catch (error) { if (this.current(ticket)) this.$('studioExportStatus').textContent = videoStudioErrorMessage(error); }
     }
-    async cancelExport() { if (this.activeJob) await this.cancelJob(this.activeJob); else this.operation?.abort(); }
+    async cancelExport() { if (this.busy === 'mp4-download') this.operation?.abort(); else if (this.activeJob) await this.cancelJob(this.activeJob); else this.operation?.abort(); }
     async openJobPlan(job) {
         if (this.busy) return;
         const ticket = this.scope, revision = this.planRevision;
@@ -400,11 +419,18 @@ export class VideoStudioPage {
         if (this.busy) return;
         const ticket = this.scope, controller = new AbortController(); this.operation = controller; this.busy = 'mp4-download'; this.controls();
         this.$('studioExportStatus').textContent = 'Đang tải MP4 có giọng đọc…';
+        this.progress('Đang lấy tệp MP4 từ dịch vụ…');
         try {
-            const blob = await this.client.download(job.id, controller.signal);
+            const blob = await this.client.download(job.id, controller.signal, value => {
+                if (!this.current(ticket, controller.signal)) return;
+                const loaded = Number.isFinite(value?.receivedBytes) ? Math.max(0, value.receivedBytes) : 0;
+                const total = Number.isFinite(value?.totalBytes) && value.totalBytes > 0 ? value.totalBytes : null;
+                const percent = Number.isFinite(value?.percent) ? Math.max(0, Math.min(100, value.percent)) : null;
+                this.progress(`Đang tải tệp MP4 · ${(loaded / 1048576).toFixed(1)} MB${total ? ' / ' + (total / 1048576).toFixed(1) + ' MB' : ''}${percent === null ? '' : ' · ' + Math.floor(percent) + '%'}`, percent);
+            });
             if (!this.current(ticket, controller.signal)) return;
             this.downloadBlob(blob, `strobot-${job.id.slice(0, 8)}.mp4`); this.$('studioExportStatus').textContent = 'Đã tải video MP4 có giọng đọc.';
         } catch (error) { if (this.current(ticket)) this.$('studioExportStatus').textContent = videoStudioErrorMessage(error); }
-        finally { if (this.current(ticket)) { this.busy = ''; this.operation = null; this.controls(); } }
+        finally { if (this.current(ticket)) { this.busy = ''; this.operation = null; this.$('studioExportProgress').hidden = !this.activeJob; this.controls(); } }
     }
 }

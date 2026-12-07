@@ -1,14 +1,14 @@
 # Bật công cụ tạo video bài giảng ST-Robot
 
-## Bản đầu làm được gì?
+## Công cụ làm được gì?
 
 Trang mới là `frontend/public/video-studio.html`, có liên kết **Tạo video** trên thanh điều hướng và trong trang Học liệu.
 
 - Tạo và xem trước bài giảng có sơ đồ chuyển động cho ba chủ đề đã biên soạn: LED Arduino Uno, cảm biến khoảng cách HC-SR04 và màn hình LED micro:bit.
-- Chọn thời lượng 30/60/90 giây, trình độ và cách trình bày; sửa lời giảng từng cảnh.
+- Chọn thời lượng 30/60/90 giây, trình độ và trọng tâm: tổng quan, lắp mạch, viết/giải thích code hoặc kiểm thử. Chế độ tự chọn suy ra trọng tâm từ mô tả; lựa chọn trực tiếp được ưu tiên.
 - Tải kịch bản, phụ đề và bản dự án để giữ riêng. Bản video do trình duyệt xuất được ghi rõ định dạng và khả năng có âm thanh.
-- Khi đăng nhập và có cấu hình AI phù hợp, nhờ model đang có viết lại lời giảng. Lượt gọi này vẫn đi qua hạn mức và ngân sách AI của hệ thống.
-- Khi kết nối dịch vụ dựng riêng, tạo MP4 có giọng đọc tiếng Việt hệ thống và phụ đề. Giọng đọc bản đầu dùng eSpeak NG ngoại tuyến; không cần mua khóa TTS mới. Đây không phải giọng người hoặc giọng nhân bản.
+- Khi đăng nhập và có cấu hình AI phù hợp, nhờ model đang có soạn tiêu đề, ý chính và lời giảng theo mô tả, đúng trọng tâm và hình minh họa. Chỉ gọi AI một lần khi người dùng chủ động bấm tạo bản xem trước; không tự dựng thêm video.
+- Khi kết nối dịch vụ dựng riêng, tạo MP4 có giọng neural tiếng Việt VAIS1000/Piper chạy ngoại tuyến và phụ đề. Mô hình được đóng gói khi xây dựng dịch vụ; không cần khóa TTS, không tốn credit theo số lượt đọc. Đây là giọng tổng hợp, không phải giọng nhân bản. Nguồn và giấy phép: [VOICE-NOTICE.md](../video-studio-worker/VOICE-NOTICE.md).
 
 Chế độ mẫu không tự dùng credit AI. Ba bài đã chọn là phạm vi nội dung của bản đầu; mô tả dùng để điều chỉnh cách giảng, không tự tạo bài kỹ thuật bất kỳ ngoài danh mục. Sơ đồ và mã kỹ thuật được giữ theo nội dung đã kiểm chứng.
 
@@ -77,9 +77,9 @@ Hai giá trị bí mật ở hai dịch vụ phải giống hệt nhau. Chúng d
 
 1. Mở **Tạo video** trên ST-Robot.
 2. Chọn bài **LED Arduino Uno**, chế độ nội dung mẫu, 30 giây và trình độ người mới.
-3. Tạo kịch bản, xem trước các cảnh và kiểm tra lời giảng. Có thể sửa lời giảng trước khi xuất.
+3. Chọn trọng tâm **Lắp mạch** để xem từng đường dây được nối lần lượt, hoặc **Viết và giải thích code** để theo dõi từng nhóm dòng mã. Tạo bản xem trước, xem các cảnh và kiểm tra lời giảng; có thể sửa trước khi xuất.
 4. Chọn chức năng xuất **MP4 có giọng đọc**. Giữ nguyên trang trong khi dịch vụ khởi động và dựng video; không bấm tạo lặp nhiều lần.
-5. Theo dõi trạng thái công việc. Khi hoàn tất, tải MP4 và mở bằng trình phát video để kiểm tra hình, âm thanh và phụ đề.
+5. Theo dõi giai đoạn thực tế: chờ hàng đợi, tạo giọng đọc, dựng hình, đóng gói và kiểm tra tệp. Máy chủ Free có thể cần vài phút. Nếu mạng tạm mất, trang tự thử lại việc đọc trạng thái; không gửi lại yêu cầu AI hoặc dựng video. Khi hoàn tất, tải MP4 và mở để kiểm tra hình, âm thanh và phụ đề.
 6. Trong **Video đã tạo**, nút **Mở kịch bản** mở lại bản của công việc đó. Với video còn trên dịch vụ dựng, thời gian phụ đề được lấy theo giọng đọc thực tế; từ đây có thể tải lại hồ sơ và phụ đề.
 7. Thử lại bài HC-SR04 sau khi video đầu đã chạy đúng.
 
@@ -99,9 +99,16 @@ Giọng đọc có thể làm thời lượng thực tế dài hơn thời lư�
 - **Báo không được phép kết nối dịch vụ dựng:** sao chép lại giá trị secret từ worker sang backend, lưu và triển khai backend.
 - **Báo chưa khởi động kịp:** đợi dịch vụ Live rồi thử lại. Render Free có thể ngủ khi không dùng; công cụ không ping liên tục để giữ máy chủ thức.
 - **Video đã hết hạn:** mở lại kịch bản và chủ động xuất một công việc mới; tệp tạm có thể mất sau khi worker khởi động lại.
-- **Giọng đọc chưa tự nhiên:** bản đầu dùng giọng hệ thống ngoại tuyến. Có thể tích hợp dịch vụ TTS chất lượng cao ở bước sau khi đã kiểm tra ngân sách và quyền API.
+- **Giọng còn giống bản cũ:** mở dịch vụ **strobot-video-studio → Manual Deploy → Deploy latest commit**, chờ Live rồi tạo video mới. MP4 đã dựng không thay đổi giọng sau khi nâng cấp.
+- **Tiến độ đang ở một mức phần trăm:** đọc tên giai đoạn và thời gian đã xử lý. Phần trăm phản ánh công việc đã hoàn tất, không phải lượng tệp đang tải. Có thể bấm **Tải lại** trong thư viện để tiếp tục theo dõi cùng tác vụ; không cần tạo thêm.
+- **Tải tệp bị gián đoạn:** bấm Tải MP4 lại khi mạng ổn định. Không cần soạn lại bằng AI hoặc dựng một video mới nếu tệp vẫn còn hạn.
+- **Bộ giọng đọc chưa sẵn sàng:** kiểm tra Logs của dịch vụ video và triển khai lại bản mới. Quá trình build phải tải đủ mô hình và kiểm tra SHA256; không tắt kiểm tra TLS hoặc bỏ qua kiểm tra mô hình.
 - **AI từ chối yêu cầu:** kiểm tra phạm vi ba bài hiện có, cấu hình model và hạn mức. Các yêu cầu ngoài STEM Robotics hoặc thay đổi quy tắc hệ thống không nằm trong phạm vi công cụ.
 
 ## Những phần chưa được xác nhận bởi kiểm thử tự động
 
-Kiểm thử repository không dùng credit AI thật, không thay đổi tài khoản Render và không tự nâng gói. Việc bật dịch vụ trên Render cần người sở hữu tài khoản thực hiện các bước trên. Giọng đọc hệ thống, chất lượng bài giảng và thời gian dựng trên hạ tầng thực tế cần được xem lại bằng video thử đầu tiên.
+Kiểm thử repository không dùng credit AI thật, không thay đổi tài khoản Render và không tự nâng gói. Việc bật dịch vụ trên Render cần người sở hữu tài khoản thực hiện các bước trên. Chất lượng bài giảng do model đã cấu hình và thời gian dựng trên tài khoản Render thực tế cần được xem lại bằng video thử. Kiểm thử tài nguyên giới hạn chỉ mô phỏng cấu hình máy chủ Free, không thay cho quan sát dịch vụ đã triển khai.
+
+## Cập nhật dịch vụ đã chạy
+
+Không cần tạo Blueprint thứ hai hoặc thay secret. Triển khai **latest commit** cho cả `strobot-video-studio` và `strobot-backend`, chờ hai dịch vụ Live; cập nhật frontend rồi nhấn Ctrl + F5. Giọng mới chỉ áp dụng cho những video tạo sau lần cập nhật. Tệp cũ có thể mất khi dịch vụ khởi động lại; kịch bản và lịch sử trong tài khoản vẫn được giữ để xuất lại.

@@ -1,6 +1,8 @@
 FROM node:22-bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg espeak-ng fonts-dejavu-core ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core ca-certificates curl bzip2 \
     && rm -rf /var/lib/apt/lists/*
+COPY video-studio-worker/scripts/install-voice.sh /opt/install-strobot-voice.sh
+RUN /bin/sh /opt/install-strobot-voice.sh && rm /opt/install-strobot-voice.sh
 WORKDIR /app/video-studio-worker
 COPY video-studio-worker/package.json video-studio-worker/package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force

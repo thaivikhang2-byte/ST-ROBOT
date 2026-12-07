@@ -1,12 +1,13 @@
 import http from 'node:http';
 import { createReadStream } from 'node:fs';
-import { mkdir, mkdtemp, rm, readdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { validateVideoPlan, getCaptionCues } from '../frontend/src/modules/video-studio/core/index.mjs';
 import { renderVideo, runtimeCapabilities, VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS } from './render.mjs';
+import { VOICE_ID } from './speech.mjs';
 
 const errors = Object.freeze({
   VIDEO_STUDIO_AUTH: 'Máy chủ dựng video yêu cầu xác thực.',
@@ -20,7 +21,8 @@ const errors = Object.freeze({
 });
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const knownFailures = new Set(['VIDEO_STUDIO_RENDER_FAILED', 'VIDEO_STUDIO_RENDER_TIMEOUT',
-  'VIDEO_STUDIO_NARRATION_TOO_LONG', 'VIDEO_STUDIO_MEDIA_INVALID']);
+  'VIDEO_STUDIO_NARRATION_TOO_LONG', 'VIDEO_STUDIO_MEDIA_INVALID', 'VIDEO_STUDIO_VOICE_UNAVAILABLE',
+  'VIDEO_STUDIO_VOICE_TIMEOUT', 'VIDEO_STUDIO_NARRATION_INVALID']);
 function authorized(header, secret) {
   const expected = Buffer.from('Bearer ' + secret), supplied = Buffer.from(typeof header === 'string' ? header : '');
   return expected.length === supplied.length && timingSafeEqual(expected, supplied);
@@ -43,11 +45,14 @@ export function createStudioWorker({ secret, renderer = renderVideo, available =
   if (typeof secret !== 'string' || secret.length < 32) throw Error('VIDEO_STUDIO_WORKER_SECRET must contain at least 32 characters');
   const jobs = new Map(), queue = [];
   let active = null, closed = false, rateWindow = now(), createdInWindow = 0;
-  const view = job => ({ id: job.id, status: job.status, stage: job.stage, progress: job.progress,
+  const view = job => ({ id: job.id, status: job.status, stage: job.stage, phase: job.phase, progress: job.progress,
+    updatedAt: new Date(job.updatedAt).toISOString(),
+    elapsedSeconds: job.startedAt != null ? Math.max(0, Math.floor(((job.endedAt ?? now()) - job.startedAt) / 1000)) : 0,
+    queuePosition: job.status === 'queued' ? Math.max(1, queue.indexOf(job) + 1) : 0,
     createdAt: new Date(job.createdAt).toISOString(), expiresAt: new Date(job.expiresAt).toISOString(),
     requestedDurationSeconds: job.requestedDurationSeconds,
     ...(job.result ? { durationSeconds: job.result.durationSeconds, byteLength: job.result.byteLength,
-      sha256: job.result.sha256, width: VIDEO_WIDTH, height: VIDEO_HEIGHT, fps: VIDEO_FPS, voice: 'espeak-ng-vi' } : {}),
+      sha256: job.result.sha256, width: VIDEO_WIDTH, height: VIDEO_HEIGHT, fps: VIDEO_FPS, voice: VOICE_ID } : {}),
     ...(job.errorCode ? { errorCode: job.errorCode } : {}) });
   const removeDirectory = job => job.directory ? rm(job.directory, { recursive: true, force: true }).catch(() => {}) : Promise.resolve();
   const retainedBytes = () => [...jobs.values()].reduce((sum, job) => sum + (job.result?.byteLength || 0), 0);
@@ -63,7 +68,8 @@ export function createStudioWorker({ secret, renderer = renderVideo, available =
     if (active || closed) return;
     const job = queue.shift(); if (!job) return;
     if (job.status !== 'queued' || !jobs.has(job.id)) { void pump(); return; }
-    active = job; job.status = 'rendering'; job.stage = 'narration'; job.progress = 1;
+    active = job; job.status = 'rendering'; job.stage = 'narration'; job.phase = 'speech'; job.progress = 1;
+    job.startedAt = now(); job.updatedAt = now();
     job.finished = new Promise(resolve => { job.finish = resolve; });
     const deadline = setTimeout(() => { job.timedOut = true; job.controller.abort(); }, renderTimeoutMs);
     try {
@@ -75,18 +81,20 @@ export function createStudioWorker({ secret, renderer = renderVideo, available =
           if (job.status !== 'rendering') return;
           if (Number.isFinite(progress.progress)) job.progress = Math.max(job.progress, Math.min(99, Math.floor(progress.progress)));
           if (['narration', 'rendering', 'checking'].includes(progress.stage)) job.stage = progress.stage;
+          if (['speech', 'frames', 'encoding', 'verifying'].includes(progress.phase)) job.phase = progress.phase;
+          job.updatedAt = now();
         } });
       if (job.controller.signal.aborted || !jobs.has(job.id)) throw Error('cancelled');
-      job.result = result; job.plan = validateVideoPlan(result.plan); job.status = 'ready'; job.stage = 'ready'; job.progress = 100;
+      job.result = result; job.plan = validateVideoPlan(result.plan); job.status = 'ready'; job.stage = 'ready'; job.phase = 'ready'; job.progress = 100;
     } catch (error) {
       if (job.timedOut) { job.status = 'failed'; job.errorCode = 'VIDEO_STUDIO_RENDER_TIMEOUT'; }
       else if (job.controller.signal.aborted) { job.status = 'cancelled'; job.errorCode = 'VIDEO_STUDIO_CANCELLED'; }
       else { job.status = 'failed'; job.errorCode = error?.code === 'VIDEO_STUDIO_TOOL_TIMEOUT'
         ? 'VIDEO_STUDIO_RENDER_TIMEOUT' : knownFailures.has(error?.code) ? error.code : 'VIDEO_STUDIO_RENDER_FAILED'; }
-      job.stage = job.status; job.result = null;
+      job.stage = job.status; job.phase = job.status; job.result = null;
       await removeDirectory(job);
     } finally {
-      clearTimeout(deadline); active = null; job.finish();
+      clearTimeout(deadline); job.updatedAt = now(); job.endedAt = now(); active = null; job.finish();
       if (!jobs.has(job.id)) await removeDirectory(job);
       if (!closed) queueMicrotask(() => void pump());
     }
@@ -101,7 +109,7 @@ export function createStudioWorker({ secret, renderer = renderVideo, available =
     try {
       if (req.method === 'GET' && req.url === '/health') return send(available ? 200 : 503, {
         status: available ? 'ok' : 'unavailable', service: 'strobot-video-studio', version: 1,
-        rendering: { formats: ['video/mp4'], voice: 'espeak-ng-vi', width: VIDEO_WIDTH, height: VIDEO_HEIGHT, fps: VIDEO_FPS },
+        rendering: { formats: ['video/mp4'], voice: VOICE_ID, width: VIDEO_WIDTH, height: VIDEO_HEIGHT, fps: VIDEO_FPS },
       });
       if (!authorized(req.headers.authorization, secret)) { req.resume(); return fail(401, 'VIDEO_STUDIO_AUTH'); }
       await cleanup();
@@ -128,7 +136,7 @@ export function createStudioWorker({ secret, renderer = renderVideo, available =
         if (createdInWindow >= 20) return fail(429, 'VIDEO_STUDIO_RATE_LIMIT');
         const createdAt = now(), id = randomUUID();
         const job = { id, plan, requestedDurationSeconds: plan.durationSeconds, status: 'queued', stage: 'queued', progress: 0,
-          createdAt, expiresAt: createdAt + ttlMs, controller: new AbortController(), directory: null, result: null };
+          createdAt, updatedAt: createdAt, phase: 'queued', expiresAt: createdAt + ttlMs, controller: new AbortController(), directory: null, result: null };
         jobs.set(id, job); queue.push(job); createdInWindow++;
         send(202, view(job)); queueMicrotask(() => void pump()); return;
       }
@@ -137,7 +145,7 @@ export function createStudioWorker({ secret, renderer = renderVideo, available =
       const job = jobs.get(match[1]); if (!job) return fail(410, 'VIDEO_STUDIO_JOB_EXPIRED');
       if (req.method === 'DELETE' && !match[2]) {
         if (job.status !== 'cancelled') {
-          job.controller.abort(); job.status = 'cancelled'; job.stage = 'cancelled'; job.errorCode = 'VIDEO_STUDIO_CANCELLED';
+          job.controller.abort(); job.status = 'cancelled'; job.stage = 'cancelled'; job.phase = 'cancelled'; job.updatedAt = now(); job.endedAt = now(); job.errorCode = 'VIDEO_STUDIO_CANCELLED';
           const index = queue.indexOf(job); if (index >= 0) queue.splice(index, 1);
           if (active !== job) { job.result = null; await removeDirectory(job); }
         }
@@ -150,6 +158,11 @@ export function createStudioWorker({ secret, renderer = renderVideo, available =
       if (match[2] === 'captions') {
         res.writeHead(200, { 'Content-Type': 'text/vtt; charset=utf-8', 'Content-Disposition': 'attachment; filename="strobot-captions.vtt"' });
         res.end(captionsFor(job.plan)); return;
+      }
+      const metadata = await stat(job.result.path).catch(() => null);
+      if (!metadata?.isFile() || metadata.size !== job.result.byteLength) {
+        jobs.delete(job.id); await removeDirectory(job);
+        return fail(410, 'VIDEO_STUDIO_JOB_EXPIRED');
       }
       const size = job.result.byteLength;
       let start = 0, end = size - 1;
@@ -187,7 +200,7 @@ export function createStudioWorker({ secret, renderer = renderVideo, available =
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const available = await runtimeCapabilities();
-  if (!available) throw Error('VIDEO_STUDIO_RUNTIME_UNAVAILABLE: FFmpeg, ffprobe and espeak-ng Vietnamese voice are required');
+  if (!available) throw Error('VIDEO_STUDIO_RUNTIME_UNAVAILABLE: FFmpeg, ffprobe and the offline Vietnamese neural voice are required');
   const rootDirectory = join(tmpdir(), 'strobot-video-studio');
   await mkdir(rootDirectory, {recursive:true, mode:0o700});
   // Jobs are process-local. Remove only this renderer's abandoned temporary

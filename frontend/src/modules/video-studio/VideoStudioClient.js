@@ -10,6 +10,8 @@ export function videoStudioErrorMessage(error) {
     if (error?.name === 'AbortError' || error?.code === 'REQUEST_ABORTED') return 'Đã dừng thao tác. Bạn có thể tiếp tục từ bản xem trước.';
     if (error?.code === 'STUDIO_LOGIN_REQUIRED' || error?.status === 401) return 'Đăng nhập lại để tạo hoặc tải video theo tài khoản.';
     if (error?.status === 403) return 'Tài khoản chưa có quyền sử dụng chức năng này. Kiểm tra xác nhận tài khoản hoặc báo người quản trị.';
+    if (error?.code?.startsWith('VIDEO_STUDIO_') || error?.code?.startsWith('FILE_'))
+        return typeof error?.message === 'string' && error.message.trim() ? error.message.slice(0, 400) : 'Chưa tải được tệp video. Kịch bản vẫn được giữ trong tài khoản.';
     if (error?.status === 429) return 'Đang đạt giới hạn tạo video. Chờ các lượt đang xử lý hoàn tất rồi thử lại.';
     if (error?.status === 404) return 'Máy chủ chưa có phiên bản xưởng video mới. Bạn vẫn có thể xem trước và xuất nội dung trên thiết bị.';
     if (error?.status === 503 || error?.code === 'VIDEO_STUDIO_UNAVAILABLE') return 'Chức năng xuất MP4 chưa sẵn sàng. Bản xem trước và nội dung của bạn vẫn được giữ.';
@@ -26,6 +28,10 @@ function checkedJob(value) {
         id: value.id, status: value.status,
         progress: Number.isFinite(value.progress) ? Math.max(0, Math.min(100, value.progress)) : 0,
         title: typeof value.title === 'string' ? value.title.slice(0, 180) : 'Video bài học',
+        mode: value.mode === 'ai' ? 'ai' : 'catalog',
+        phase: ['queued', 'speech', 'frames', 'encoding', 'verifying'].includes(value.phase) ? value.phase : null,
+        elapsedSeconds: Number.isFinite(value.elapsedSeconds) ? Math.max(0, Math.min(3600, value.elapsedSeconds)) : null,
+        queuePosition: Number.isInteger(value.queuePosition) ? Math.max(0, Math.min(100, value.queuePosition)) : null,
         durationSeconds: Number.isFinite(value.durationSeconds) ? Math.max(0, Math.min(600, value.durationSeconds)) : null,
         createdAt: typeof value.createdAt === 'string' ? value.createdAt : null,
         updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : null,
@@ -92,13 +98,13 @@ export class VideoStudioClient {
         if (!UUID.test(id)) throw studioError('STUDIO_REQUEST_INVALID', 'Mã video chưa hợp lệ.');
         return checkedJob(await this.request('/jobs/' + id, { method: 'DELETE', signal, timeoutMs: 20000 }));
     }
-    async download(id, signal) {
+    async download(id, signal, onProgress) {
         if (!UUID.test(id)) throw studioError('STUDIO_REQUEST_INVALID', 'Mã video chưa hợp lệ.');
         if (typeof this.account.requestBlob !== 'function') throw studioError('VIDEO_STUDIO_UNAVAILABLE', 'Trình tải video chưa được cập nhật. Hãy tải lại trang.');
         const owner = this.account.user?.id, version = this.account.sessionVersion;
         if (!owner || this.account.sessionOffline) throw studioError('STUDIO_LOGIN_REQUIRED', 'Đăng nhập để tải video.');
         const blob = await this.account.requestBlob(API + '/jobs/' + id + '/video', {
-            signal, timeoutMs: 90000, maxBytes: 64 * 1024 * 1024, expectedType: 'video/mp4',
+            signal, timeoutMs: 180000, maxBytes: 50 * 1024 * 1024, expectedType: 'video/mp4', onProgress,
         });
         if (signal?.aborted || this.account.user?.id !== owner || this.account.sessionVersion !== version) throw cancelled();
         if (!(blob instanceof Blob) || !blob.size) throw studioError('STUDIO_RESPONSE_INVALID', 'Tệp video chưa đầy đủ.');

@@ -3,23 +3,32 @@ import { mkdtemp, mkdir, copyFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCatalogPlan } from '../../frontend/src/modules/video-studio/core/index.mjs';
-import { renderVideo, runtimeCapabilities, runTool } from '../render.mjs';
+import { renderVideo, runtimeCapabilities, runTool, VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS } from '../render.mjs';
+import { VOICE_ID } from '../speech.mjs';
 import { captionsFor } from '../server.mjs';
 
-assert.equal(await runtimeCapabilities(), true, 'Real FFmpeg, ffprobe and Vietnamese espeak-ng voice are required');
+assert.equal(await runtimeCapabilities(), true, 'Real FFmpeg, ffprobe and the Vietnamese neural voice are required');
 const directory = await mkdtemp(join(tmpdir(), 'strobot-video-real-test-'));
 const output = process.env.VIDEO_STUDIO_TEST_OUTPUT || '/tmp/strobot-video-studio-demo';
 await mkdir(output, { recursive: true });
 const started = performance.now();
-let lastStage;
+let lastStage; const phases = new Set(); let lastProgress = 0;
 try {
-  const plan = createCatalogPlan({ topicId: 'arduino-distance', durationSeconds: 30, level: 'beginner', style: 'guided' });
+  const requestedDuration = Number(process.env.VIDEO_STUDIO_TEST_DURATION || 30);
+  assert([30, 60, 90].includes(requestedDuration));
+  const focus = process.env.VIDEO_STUDIO_TEST_FOCUS || 'overview';
+  assert(['overview', 'wiring', 'code', 'testing'].includes(focus));
+  const plan = createCatalogPlan({ topicId: 'arduino-distance', durationSeconds: requestedDuration, focus, level: 'beginner', style: 'guided' });
   const result = await renderVideo(plan, { directory, signal: AbortSignal.timeout(450000), onProgress(value) {
+    assert(value.progress >= lastProgress, 'Encoded work must report monotonic progress'); lastProgress = value.progress; phases.add(value.phase);
     if (value.stage !== lastStage) { lastStage = value.stage; console.log('Rendering stage:', lastStage); }
   } });
   const { stdout } = await runTool('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', result.path]);
   const info = JSON.parse(stdout);
-  assert.equal(info.streams.find(stream => stream.codec_type === 'video').codec_name, 'h264');
+  const video = info.streams.find(stream => stream.codec_type === 'video');
+  assert.equal(video.codec_name, 'h264'); assert.equal(video.width, VIDEO_WIDTH); assert.equal(video.height, VIDEO_HEIGHT);
+  assert.equal(result.fps, VIDEO_FPS); assert.equal(result.voice, VOICE_ID);
+  for (const phase of ['speech', 'frames', 'encoding', 'verifying', 'ready']) assert(phases.has(phase), 'Missing real phase: ' + phase);
   assert.equal(info.streams.find(stream => stream.codec_type === 'audio').codec_name, 'aac');
   assert(result.durationSeconds >= plan.durationSeconds && result.durationSeconds <= 180);
   assert.equal(result.plan.durationSeconds, result.plan.scenes.reduce((sum, scene) => sum + scene.durationSeconds, 0));

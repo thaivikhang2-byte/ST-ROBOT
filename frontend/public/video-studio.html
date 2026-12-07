@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="../src/assets/css/base.css">
   <link rel="stylesheet" href="../src/assets/css/layout.css">
   <link rel="stylesheet" href="../src/assets/css/components.css?v=guided-learning-v15">
-  <link rel="stylesheet" href="../src/modules/video-studio/video-studio.css?v=studio-v1">
+  <link rel="stylesheet" href="../src/modules/video-studio/video-studio.css?v=studio-v2">
 </head>
 <body>
   <a href="#main" class="skip-link">Chuyển đến nội dung chính</a>
@@ -32,13 +32,14 @@
         <div class="studio-section-heading"><span class="studio-step" aria-hidden="true">01</span><div><span class="studio-kicker">NỘI DUNG</span><h2 id="studioConfigTitle">Bạn muốn giảng bài nào?</h2></div></div>
         <form id="studioForm" method="post">
           <div class="studio-field"><label for="studioTopic">Chủ đề</label><select id="studioTopic" name="topicId" required></select><p class="studio-hint">Bản đầu hỗ trợ ba bài đã biên soạn; sơ đồ và mã mẫu đi cùng đúng chủ đề.</p></div>
-          <div class="studio-field"><label for="studioDescription">Bạn muốn video giải thích thế nào?</label><textarea id="studioDescription" name="description" rows="4" maxlength="1000" placeholder="Ví dụ: Giải thích chậm cho người mới, nhấn mạnh cách nối dây và cách đọc kết quả."></textarea><p id="studioDescriptionHint" class="studio-hint">Mô tả tùy biến được áp dụng khi chọn AI. Với bài có sẵn, bạn sửa lời giảng trực tiếp ở từng cảnh.</p></div>
+          <div class="studio-field"><label for="studioFocus">Video tập trung vào phần nào?</label><select id="studioFocus" name="focus"><option value="auto">Tự chọn theo mô tả</option><option value="overview">Toàn bộ bài học</option><option value="wiring">Lắp mạch từng bước</option><option value="code">Viết và giải thích code</option><option value="testing">Chạy thử và sửa lỗi</option></select></div>
+          <div class="studio-field"><label for="studioDescription">Bạn muốn video giải thích thế nào?</label><textarea id="studioDescription" name="description" rows="4" maxlength="1000" placeholder="Ví dụ: Chỉ hướng dẫn lắp mạch Arduino, nói rõ từng chân và kiểm tra dây trước khi cấp nguồn."></textarea><p id="studioDescriptionHint" class="studio-hint">Mô tả giúp chọn trọng tâm bài học. Chọn AI để soạn lời giảng riêng theo yêu cầu.</p></div>
           <div class="studio-form-grid">
             <div class="studio-field"><label for="studioDuration">Thời lượng dự kiến</label><select id="studioDuration" name="durationSeconds"><option value="30">30 giây</option><option value="60" selected>60 giây</option><option value="90">90 giây</option></select></div>
             <div class="studio-field"><label for="studioLevel">Trình độ</label><select id="studioLevel" name="level"><option value="beginner">Người mới</option><option value="intermediate">Đã biết cơ bản</option></select></div>
           </div>
           <div class="studio-field"><label for="studioStyle">Cách trình bày</label><select id="studioStyle" name="style"><option value="guided">Giải thích từng bước</option><option value="concise">Ngắn gọn, tập trung ý chính</option></select></div>
-          <fieldset class="studio-modes"><legend>Nguồn lời giảng</legend><label><input type="radio" name="mode" value="catalog" checked><span><strong>Bài có sẵn</strong><small>Dùng nội dung đã biên soạn, không gọi AI.</small></span></label><label id="studioAiMode"><input type="radio" name="mode" value="ai" disabled><span><strong>AI viết lời giảng</strong><small id="studioAiHint">Đăng nhập để kiểm tra khả năng tạo lời giảng bằng AI.</small></span></label></fieldset>
+          <fieldset class="studio-modes"><legend>Nguồn lời giảng</legend><label><input type="radio" name="mode" value="catalog" checked><span><strong>Bài có sẵn</strong><small>Sắp xếp nội dung theo trọng tâm; không dùng credit AI.</small></span></label><label id="studioAiMode"><input type="radio" name="mode" value="ai" disabled><span><strong>AI viết lời giảng</strong><small id="studioAiHint">Đăng nhập để kiểm tra khả năng tạo lời giảng bằng AI.</small></span></label></fieldset>
           <button id="studioCreate" class="studio-button studio-primary" type="submit">Tạo bản xem trước <span aria-hidden="true">→</span></button>
         </form>
         <p class="studio-scope-note">Sơ đồ và mã mẫu được giữ theo bài gốc. Lời giảng có thể điều chỉnh trước khi xuất.</p>
@@ -58,7 +59,7 @@
         <section class="studio-card studio-export" aria-labelledby="studioExportTitle">
           <div class="studio-section-heading"><span class="studio-step" aria-hidden="true">03</span><div><span class="studio-kicker">HOÀN THÀNH</span><h2 id="studioExportTitle">Xuất và lưu video</h2></div></div>
           <div class="studio-export-grid">
-            <div class="studio-export-option"><h3>MP4 có giọng đọc</h3><p>Video hoàn chỉnh với giọng hệ thống tiếng Việt, sơ đồ chuyển động và phụ đề.</p><button id="studioRender" class="studio-button studio-primary" type="button" disabled>Tạo MP4 có giọng đọc</button><p id="studioRenderHint" class="studio-hint">Đăng nhập để kiểm tra xuất MP4 và lưu theo tài khoản.</p><a id="studioSetupLink" class="studio-text-button" href="https://github.com/thaivikhang2-byte/ST-ROBOT/blob/main/docs/video-studio-setup.md" target="_blank" rel="noopener noreferrer" hidden>Hướng dẫn bật xuất MP4 dành cho quản trị viên</a></div>
+            <div class="studio-export-option"><h3>MP4 có giọng đọc</h3><p>Video với giọng đọc tiếng Việt, sơ đồ chuyển động và phụ đề. Xem lại cách đọc tên linh kiện và thuật ngữ trước khi dùng để giảng.</p><button id="studioRender" class="studio-button studio-primary" type="button" disabled>Tạo MP4 có giọng đọc</button><p id="studioRenderHint" class="studio-hint">Đăng nhập để kiểm tra xuất MP4 và lưu theo tài khoản.</p><a id="studioSetupLink" class="studio-text-button" href="https://github.com/thaivikhang2-byte/ST-ROBOT/blob/main/docs/video-studio-setup.md" target="_blank" rel="noopener noreferrer" hidden>Hướng dẫn bật xuất MP4 dành cho quản trị viên</a></div>
             <div class="studio-export-option"><h3>Xuất ngay trên thiết bị</h3><p>WebM có hình chuyển động và phụ đề, <strong>không có giọng đọc</strong>. Giữ tab mở trong thời gian ghi.</p><button id="studioWebm" class="studio-button studio-secondary" type="button" disabled>Tải WebM không giọng</button><p id="studioWebmHint" class="studio-hint"></p></div>
           </div>
           <div id="studioExportProgress" class="studio-export-progress" hidden><label id="studioExportLabel" for="studioProgress">Đang xuất video…</label><progress id="studioProgress" max="100" value="0"></progress><button id="studioCancelExport" class="studio-text-button" type="button">Hủy xuất</button></div>
@@ -70,6 +71,6 @@
     </div>
   </main>
   <div id="footer-container"></div><div id="backtotop-container"></div><div id="chatbox-container"></div>
-  <script type="module" src="../src/app.js?v=video-studio-v1"></script>
+  <script type="module" src="../src/app.js?v=video-studio-v2"></script>
 </body>
 </html>

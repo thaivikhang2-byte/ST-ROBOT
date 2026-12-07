@@ -3,9 +3,9 @@ name: Backend and account checks
 on:
   push:
     branches: [main]
-    paths: ['backend/**', 'frontend/**', 'hardware-compiler/**', 'tests/**', 'scripts/**', 'docker/**', 'docker-compose*.yml', '.github/workflows/backend.yml']
+    paths: ['backend/**', 'frontend/**', 'hardware-compiler/**', 'video-studio-worker/**', 'tests/**', 'scripts/**', 'docker/**', 'docker-compose*.yml', '.github/workflows/backend.yml']
   pull_request:
-    paths: ['backend/**', 'frontend/**', 'hardware-compiler/**', 'tests/**', 'scripts/**', 'docker/**', 'docker-compose*.yml', '.github/workflows/backend.yml']
+    paths: ['backend/**', 'frontend/**', 'hardware-compiler/**', 'video-studio-worker/**', 'tests/**', 'scripts/**', 'docker/**', 'docker-compose*.yml', '.github/workflows/backend.yml']
 
 permissions:
   contents: read
@@ -136,7 +136,8 @@ jobs:
             --read-only --tmpfs /tmp:rw,size=250m \
             --mount type=bind,src="$PWD/video-studio-worker/test",dst=/app/video-studio-worker/test,readonly \
             -v /tmp/strobot-video-studio-demo:/out -e VIDEO_STUDIO_TEST_OUTPUT=/out \
-            strobot-video-studio:test node test/real-render.mjs
+            strobot-video-studio:test node --input-type=module \
+              -e "await import('./test/real-speech.mjs'); await import('./test/real-render.mjs')"
           python3 tests/video-studio-smoke.py
       - name: Check account request performance
         shell: bash

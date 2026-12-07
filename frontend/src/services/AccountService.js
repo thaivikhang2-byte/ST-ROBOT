@@ -578,12 +578,13 @@ export class AccountService {
     }
 
     /** Private binary artifacts use the same account/session boundary as JSON. */
-    async requestBlob(path, { signal, timeoutMs = 90000, maxBytes = 64 * 1024 * 1024, expectedType = 'video/mp4' } = {}) {
+    async requestBlob(path, { signal, timeoutMs = 180000, maxBytes = 64 * 1024 * 1024, expectedType = 'video/mp4', onProgress } = {}) {
         this._checkPath(path);
         if (/%(?:2e|2f|5c)/i.test(path)
             || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 64 * 1024 * 1024
             || !Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 180000
-            || typeof expectedType !== 'string' || !/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(expectedType))
+            || typeof expectedType !== 'string' || !/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(expectedType)
+            || onProgress !== undefined && typeof onProgress !== 'function')
             throw new AccountError('Thông tin tải tệp không hợp lệ.', 0, 'INVALID_REQUEST');
         const endpoint = new URL(this.baseUrl + path), root = new URL(this.baseUrl + '/');
         if (endpoint.origin !== root.origin || !endpoint.pathname.startsWith(root.pathname + 'v1/'))
@@ -614,8 +615,43 @@ export class AccountService {
         interruption.catch(() => {});
         signal?.addEventListener('abort', callerAbort, { once: true });
         unsubscribe = this.subscribe(() => { if (!current()) cancel(changedSession()); });
-        timer = setTimeout(() => cancel(new AccountError('Tải video quá thời gian cho phép. Vui lòng thử lại.', 0, 'REQUEST_ABORTED')), timeoutMs);
+        timer = setTimeout(() => cancel(new AccountError('Tải video quá thời gian cho phép. Bạn có thể bấm Tải MP4 lại; không cần tạo video mới.', 0, 'VIDEO_STUDIO_DOWNLOAD_TIMEOUT')), timeoutMs);
         const dropBody = response => { try { Promise.resolve(response?.body?.cancel()).catch(() => {}); } catch { /* No readable response remains. */ } };
+        // Keep errors bounded too: an HTML proxy page or arbitrary upstream text
+        // must never become a public diagnostic or a large in-memory response.
+        const privateFailure = async response => {
+            const messages = {
+                VIDEO_STUDIO_JOB_EXPIRED: 'Video tạm đã hết hạn hoặc dịch vụ vừa khởi động lại. Mở kịch bản đã lưu để xuất lại video.',
+                VIDEO_STUDIO_DOWNLOAD_TIMEOUT: 'Tải video quá thời gian cho phép. Bấm Tải MP4 lại; không cần tạo video mới.',
+                VIDEO_STUDIO_WORKER_BUSY: 'Dịch vụ dựng video đang bận. Chờ một chút rồi bấm Tải MP4 lại; không cần tạo video mới.',
+                VIDEO_STUDIO_WORKER_UNAVAILABLE: 'Chưa kết nối được dịch vụ lưu video. Bấm Tải MP4 lại sau khi kết nối ổn định.',
+                VIDEO_STUDIO_WORKER_AUTH: 'Kết nối dịch vụ video cần được quản trị viên kiểm tra. Kịch bản của bạn vẫn được giữ.',
+                VIDEO_STUDIO_RESPONSE_INVALID: 'Dịch vụ chưa gửi đủ tệp video hợp lệ. Bấm Tải MP4 lại; chưa cần tạo video mới.',
+                VIDEO_STUDIO_REQUEST_CANCELLED: 'Kết nối tải video đã bị ngắt. Bấm Tải MP4 lại để tiếp tục.',
+            };
+            if (!/^application\/json(?:\s*;|$)/i.test(response.headers?.get('content-type') || '')
+                || !response.body?.getReader) { dropBody(response); return null; }
+            const length = response.headers.get('content-length');
+            if (length != null && (!/^\d+$/.test(length) || Number(length) > 8192)) { dropBody(response); return null; }
+            reader = response.body.getReader();
+            const chunks = []; let size = 0;
+            try {
+                for (;;) {
+                    const part = await step(() => reader.read());
+                    if (part.done) break;
+                    if (!(part.value instanceof Uint8Array) || (size += part.value.byteLength) > 8192) { stopReader(); return null; }
+                    chunks.push(part.value);
+                }
+                const raw = new Uint8Array(size); let offset = 0;
+                for (const chunk of chunks) { raw.set(chunk, offset); offset += chunk.byteLength; }
+                const value = JSON.parse(new TextDecoder().decode(raw));
+                const code = value?.success === false ? value.error?.details?.workerCode : null;
+                if (typeof code !== 'string' || !Object.hasOwn(messages, code)) return null;
+                this._rememberConnection();
+                return new AccountError(messages[code], response.status, code);
+            } catch (error) { check(); return null; }
+            finally { try { reader?.releaseLock(); } catch { /* A cancelled reader may still have a pending read. */ } reader = undefined; }
+        };
         try {
             check();
             await step(() => this._ensureConnection(controller.signal));
@@ -642,13 +678,17 @@ export class AccountService {
                     continue;
                 }
                 if (!response.ok) {
-                    dropBody(response);
+                    const failure = await privateFailure(response);
+                    if (failure) throw failure;
                     if (response.status >= 500) this._forgetConnection();
                     const code = response.status === 401 ? 'UNAUTHORIZED' : response.status === 403 ? 'FORBIDDEN'
-                        : response.status === 404 || response.status === 410 ? 'FILE_UNAVAILABLE' : 'HTTP_ERROR';
+                        : response.status === 404 || response.status === 410 ? 'FILE_UNAVAILABLE'
+                            : response.status === 409 ? 'FILE_NOT_READY' : response.status === 408 ? 'VIDEO_STUDIO_DOWNLOAD_TIMEOUT' : 'HTTP_ERROR';
                     throw new AccountError(response.status === 401 ? 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tải video.'
                         : response.status === 403 ? 'Tài khoản hiện tại không có quyền tải video này.'
                             : response.status === 404 || response.status === 410 ? 'Video không còn sẵn sàng để tải. Hãy kiểm tra trạng thái hoặc tạo lại.'
+                                : response.status === 409 ? 'Video đang được dựng, chưa có tệp hoàn chỉnh để tải. Chờ trạng thái Sẵn sàng rồi bấm Tải MP4.'
+                                    : response.status === 408 ? 'Tải video quá thời gian cho phép. Bấm Tải MP4 lại; không cần tạo video mới.'
                                 : 'Chưa tải được video. Vui lòng thử lại sau.', response.status, code);
                 }
                 const type = response.headers?.get('content-type')?.split(';')[0].trim().toLowerCase();
@@ -664,6 +704,12 @@ export class AccountService {
                 }
                 reader = response.body.getReader();
                 const chunks = []; let size = 0;
+                const report = () => {
+                    const totalBytes = declared == null ? null : Number(declared);
+                    try { onProgress?.({ receivedBytes: size, totalBytes, percent: totalBytes ? Math.min(100, 100 * size / totalBytes) : null }); }
+                    catch { /* Display callbacks cannot change the authenticated download. */ }
+                };
+                report();
                 for (;;) {
                     const part = await step(() => reader.read());
                     if (part.done) break;
@@ -671,6 +717,7 @@ export class AccountService {
                     size += part.value.byteLength;
                     if (size > maxBytes) throw new AccountError('Video vượt giới hạn tải cho phép.', response.status, 'FILE_TOO_LARGE');
                     chunks.push(part.value.slice());
+                    report();
                 }
                 if (!size || declared != null && size !== Number(declared))
                     throw new AccountError('Tệp video chưa được tải đầy đủ. Vui lòng thử lại.', response.status, 'INVALID_RESPONSE');

@@ -1,6 +1,8 @@
 # Bộ dựng video bài giảng ST‑Robot
 
-Worker riêng tạo **MP4 H.264/AAC thật** từ kịch bản đã kiểm tra, hình minh họa Canvas và giọng đọc tiếng Việt `espeak-ng`. Giọng hệ thống ngoại tuyến có âm sắc máy; không được quảng bá là giọng AI tự nhiên. Bộ dựng không gọi nhà cung cấp AI, không cần API key giọng đọc và không chạy mã nguồn trong bài giảng.
+Worker riêng tạo **MP4 H.264/AAC thật** từ kịch bản đã kiểm tra, hình minh họa Canvas và giọng tiếng Việt tổng hợp bằng mạng nơ-ron **Piper VAIS1000 medium INT8**, chạy ngoại tuyến qua Sherpa ONNX. Mô hình được tải và kiểm tra SHA-256 khi dựng ảnh Docker; mỗi lần tạo video không cần tải lại mô hình, không gọi API giọng đọc và không tốn credit AI cho phần âm thanh. Đây là giọng tổng hợp, không phải bản thu của giáo viên.
+
+Bộ đọc đổi cách phát âm các nhãn như LED, GND, TRIG, ECHO và đơn vị đo; nội dung hiển thị và phụ đề vẫn giữ nguyên. Sóng âm được giới hạn đỉnh trước khi ghi WAV; bộ dựng lọc dải âm và giới hạn âm lượng trước khi mã hóa AAC để giảm tiếng rè do quá tải. Nguồn mô hình, giấy phép CC BY 4.0 và ghi công nằm trong [VOICE-NOTICE.md](VOICE-NOTICE.md). Worker không chạy mã nguồn trong bài giảng.
 
 AI viết kịch bản là chức năng của backend tài khoản. Worker chỉ nhận kế hoạch có cấu trúc; sơ đồ và mã kỹ thuật được cố định theo ba chủ đề đã hỗ trợ trong phiên bản đầu. Mỗi video có phụ đề vẽ vào hình, thêm bản WebVTT có thể tải riêng.
 
@@ -47,4 +49,4 @@ npm test
 npm run test:render
 ```
 
-`test:render` cần FFmpeg, ffprobe và espeak-ng có giọng `vi`; chạy trong ảnh Docker để có cùng môi trường. Kiểm thử chỉ dùng kịch bản học liệu mẫu và không gọi AI trả phí. Artifact mẫu được ghi ra thư mục do biến `VIDEO_STUDIO_TEST_OUTPUT` chỉ định, mặc định `/tmp/strobot-video-studio-demo`.
+`test:render` cần FFmpeg, ffprobe, thư viện Sherpa ONNX và mô hình tại `/opt/strobot-voice`; chạy trong ảnh Docker để có cùng môi trường. Có thể đặt `VIDEO_STUDIO_VOICE_MODEL_DIR` đến thư mục mô hình tương ứng khi kiểm thử cục bộ. `node test/real-speech.mjs` kiểm tra thêm khả năng tạo WAV thật, tốc độ mẫu, tín hiệu hữu hạn và biên độ không chạm mức clipping. Kiểm thử chỉ dùng kịch bản học liệu mẫu và không gọi AI trả phí. Artifact mẫu được ghi ra thư mục do biến `VIDEO_STUDIO_TEST_OUTPUT` chỉ định, mặc định `/tmp/strobot-video-studio-demo`.

@@ -121,6 +121,27 @@ describe('Private fixed video render worker transport', () => {
   it.each(['length', 'bad-mime', 'bad-media'])('rejects %s video downloads', async value => {
     mode = value; await expect(transport.video(id)).rejects.toMatchObject({ workerCode: 'VIDEO_STUDIO_RESPONSE_INVALID' });
   });
+  it('rejects a truncated MP4 even when its header looks valid', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(mp4, {
+      headers: { 'content-type': 'video/mp4', 'content-length': String(mp4.length + 10) },
+    }));
+    try { await expect(transport.video(id)).rejects.toMatchObject({ workerCode: 'VIDEO_STUDIO_RESPONSE_INVALID' }); }
+    finally { fetch.mockRestore(); }
+  });
+  it.each(['caller', 'deadline'])('settles a stalled partial MP4 on %s cancellation and cancels its reader', async reason => {
+    let cancelled = 0;
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new ReadableStream({
+      start(controller) { controller.enqueue(mp4.subarray(0, 16)); }, cancel() { cancelled++; },
+    }), { headers: { 'content-type': 'video/mp4', 'content-length': String(mp4.length) } }));
+    const deadline = reason === 'deadline'
+      ? jest.spyOn(transport as unknown as { signal: () => AbortSignal }, 'signal').mockReturnValue(AbortSignal.timeout(40)) : null;
+    try {
+      await expect(transport.video(id, reason === 'caller' ? AbortSignal.timeout(40) : undefined)).rejects.toMatchObject({
+        workerCode: reason === 'caller' ? 'VIDEO_STUDIO_REQUEST_CANCELLED' : 'VIDEO_STUDIO_DOWNLOAD_TIMEOUT',
+      });
+      expect(cancelled).toBe(1);
+    } finally { deadline?.mockRestore(); fetch.mockRestore(); }
+  });
   it.each(['bad-vtt', 'bad-vtt-mime'])('rejects %s captions', async value => {
     mode = value; await expect(transport.captions(id)).rejects.toMatchObject({ workerCode: 'VIDEO_STUDIO_RESPONSE_INVALID' });
   });

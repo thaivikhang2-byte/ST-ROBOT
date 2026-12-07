@@ -87,7 +87,13 @@ test('bounds queue, cancels active work and excludes arbitrary provider messages
     const cancel = await f.request('/jobs/' + created[0].id, { method: 'DELETE' });
     const body = await cancel.json(); assert.equal(body.status, 'cancelled');
     assert(!JSON.stringify(body).includes('private-secret'));
-    const next = await f.create(); assert.equal(next.status, 202);
+    let next;
+    for (let i = 0; i < 30; i++) {
+      next = await f.create();
+      if (next.status === 202) break;
+      assert.equal(next.status, 429); await next.arrayBuffer(); await wait();
+    }
+    assert.equal(next.status, 202, 'Cancelled native work must finish cleanup and release its queue slot');
   } finally { await f.close(); }
 });
 
@@ -115,4 +121,104 @@ test('validates the supported STEM plan and cannot accept arbitrary renderer pat
       assert.equal(response.status, 400); assert.equal((await response.json()).code, 'VIDEO_STUDIO_PLAN_INVALID');
     }
   } finally { await f.close(); }
+});
+
+test('reports real rendering phases, queue order and elapsed work without inventing completed progress', async () => {
+  let time = Date.now(), release;
+  const started = new Promise(resolve => { release = resolve; });
+  let emit, finish;
+  const renderer = async (input, options) => {
+    emit = options.onProgress; release();
+    await new Promise((resolve, reject) => {
+      finish = resolve;
+      options.signal.addEventListener('abort', () => reject(Error('aborted')), { once: true });
+    });
+    return rendered(input, options);
+  };
+  const f = await fixture({ renderer, now: () => time });
+  try {
+    const first = await (await f.create()).json(); await started;
+    const second = await (await f.create()).json();
+    assert.equal(first.phase, 'queued');
+    const queued = await (await f.request('/jobs/' + second.id)).json();
+    assert.equal(queued.queuePosition, 1); assert.equal(queued.elapsedSeconds, 0);
+    time += 12000;
+    emit({ progress: 30, stage: 'rendering', phase: 'frames' });
+    const status = await (await f.request('/jobs/' + first.id)).json();
+    assert.equal(status.phase, 'frames'); assert.equal(status.progress, 30);
+    assert.equal(status.elapsedSeconds, 12); assert.equal(status.updatedAt, new Date(time).toISOString());
+    assert.equal(status.queuePosition, 0);
+    time += 2000;
+    const stillWorking = await (await f.request('/jobs/' + first.id)).json();
+    assert.equal(stillWorking.progress, 30, 'Elapsed time must not fabricate encoded frames');
+    assert.equal(stillWorking.elapsedSeconds, 14);
+    finish();
+    await f.request('/jobs/' + second.id, { method: 'DELETE' });
+  } finally { await f.close(); }
+});
+
+test('a timed-out render reaches a terminal state, removes partial files and releases its queue slot', async () => {
+  let calls = 0;
+  const renderer = async (input, options) => {
+    calls++;
+    if (calls > 1) return rendered(input, options);
+    await writeFile(join(options.directory, 'partial.mp4'), 'incomplete-private-video');
+    options.onProgress({ progress: 30, stage: 'rendering', phase: 'frames' });
+    await new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(Error('private tool error')), { once: true }));
+  };
+  const f = await fixture({ renderer, renderTimeoutMs: 60 });
+  try {
+    const first = await (await f.create()).json();
+    const second = await (await f.create()).json();
+    let status, next;
+    for (let i = 0; i < 100; i++) {
+      status = await (await f.request('/jobs/' + first.id)).json();
+      next = await (await f.request('/jobs/' + second.id)).json();
+      if (status.status === 'failed' && next.status === 'ready') break;
+      await wait();
+    }
+    assert.equal(status.status, 'failed'); assert.equal(status.phase, 'failed');
+    assert.equal(status.errorCode, 'VIDEO_STUDIO_RENDER_TIMEOUT');
+    assert.equal(status.progress, 30); assert.equal(next.status, 'ready');
+    assert(!JSON.stringify(status).includes('private tool error'));
+    assert.equal((await f.request('/jobs/' + first.id + '/video')).status, 409);
+    assert.equal((await readdir(f.rootDirectory)).length, 1, 'Only the next completed render retains files');
+  } finally { await f.close(); }
+});
+
+
+test('a missing completed file returns a typed expiry before sending successful download headers', async () => {
+  let mediaPath;
+  const f = await fixture({ renderer: async (input, options) => {
+    const result = await rendered(input, options); mediaPath = result.path; return result;
+  } });
+  try {
+    const created = await (await f.create()).json();
+    for (let i = 0; i < 100; i++) {
+      const status = await (await f.request('/jobs/' + created.id)).json();
+      if (status.status === 'ready') break;
+      await wait();
+    }
+    await rm(mediaPath);
+    const response = await f.request('/jobs/' + created.id + '/video');
+    assert.equal(response.status, 410); assert.equal((await response.json()).code, 'VIDEO_STUDIO_JOB_EXPIRED');
+    assert.equal((await f.request('/jobs/' + created.id)).status, 410);
+  } finally { await f.close(); }
+});
+
+test('keeps safe speech failure codes and excludes native diagnostic text', async () => {
+  for (const code of ['VIDEO_STUDIO_VOICE_UNAVAILABLE', 'VIDEO_STUDIO_VOICE_TIMEOUT', 'VIDEO_STUDIO_NARRATION_INVALID']) {
+    const f = await fixture({ renderer: async () => { const error = new Error('native private narration'); error.code = code; throw error; } });
+    try {
+      const created = await (await f.create()).json();
+      let status;
+      for (let i = 0; i < 100; i++) {
+        status = await (await f.request('/jobs/' + created.id)).json();
+        if (status.status === 'failed') break;
+        await wait();
+      }
+      assert.equal(status.status, 'failed'); assert.equal(status.errorCode, code);
+      assert(!JSON.stringify(status).includes('native private narration'));
+    } finally { await f.close(); }
+  }
 });

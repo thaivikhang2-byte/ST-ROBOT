@@ -6,11 +6,11 @@ import { ErrorCode } from '../../shared/sdk/errors/error-codes.enum';
 
 export interface VideoStudioScene {
   id: string; kind: string; title: string; narration: string;
-  bullets: string[]; code?: string; durationSeconds: number; narrationSeconds?: number;
+  bullets: string[]; code?: string; codeRange?: number[]; wiringStep?: number; durationSeconds: number; narrationSeconds?: number;
 }
 export interface VideoStudioPlan {
   version: number; topicId: string; title: string; language: string; durationSeconds: number;
-  level: string; style: string; origin: 'catalog' | 'ai'; scenes: VideoStudioScene[];
+  level: string; style: string; focus?: string; description?: string; origin: 'catalog' | 'ai'; scenes: VideoStudioScene[];
   references: Array<{ title: string; url: string }>;
 }
 type Core = {

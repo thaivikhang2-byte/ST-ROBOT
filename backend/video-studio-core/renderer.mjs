@@ -58,13 +58,13 @@ function uno(ctx, x, y, width = 260, height = 195, pins = ['D8', 'GND']) {
     });
     return anchors;
 }
-function drawLed(ctx, time) {
+function drawLed(ctx, time, step) {
     const p = uno(ctx, 98, 239, 250, 180);
-    wire(ctx, [p.D8, [403, 279]], C.yellow);
+    if (step === undefined || step >= 1) wire(ctx, [p.D8, [403, 279]], C.yellow, step === 1 ? 6 : 4);
     const resistor = [[403,279],[414,268],[425,290],[436,268],[447,290],[458,268],[469,290],[480,279]];
     wire(ctx, resistor, C.yellow, 3);
-    wire(ctx, [[480,279],[579,279]], C.yellow);
-    const on = time % 1 < .5;
+    if (step === undefined || step >= 2) wire(ctx, [[480,279],[579,279]], C.yellow, step === 2 ? 6 : 4);
+    const on = step === undefined && time % 1 < .5;
     ctx.beginPath(); ctx.arc(603, 279, 25, 0, Math.PI * 2); ctx.fillStyle = on ? '#ff6d73' : '#693f4d'; ctx.fill();
     ctx.strokeStyle = on ? '#ffc2c4' : '#a1838c'; ctx.lineWidth = 3; ctx.stroke();
     if (on) {
@@ -73,20 +73,20 @@ function drawLed(ctx, time) {
             wire(ctx, [[603 + Math.cos(a)*34,279 + Math.sin(a)*34],[603 + Math.cos(a)*47,279 + Math.sin(a)*47]], C.red, 2);
         }
     }
-    wire(ctx, [[603,304],[603,407],[370,407],[370,319],p.GND], C.blue);
+    if (step === undefined || step >= 3) wire(ctx, [[603,304],[603,407],[370,407],[370,319],p.GND], C.blue, step === 3 ? 6 : 4);
     label(ctx, '220 Ω', 419, 246, 21, C.yellow, '700');
     label(ctx, 'Anốt (+)', 524, 342, 17, C.muted);
     label(ctx, 'Catốt (−)', 617, 342, 17, C.muted);
     label(ctx, 'D8 → điện trở → LED → GND', 114, 473, 24, C.white, '700');
     label(ctx, 'Sơ đồ minh họa · ngắt nguồn khi đổi dây', 114, 508, 17, C.muted);
 }
-function drawDistance(ctx, time) {
+function drawDistance(ctx, time, step) {
     const p = uno(ctx, 88, 229, 250, 225, ['D9', 'D10', '5V', 'GND']);
     const sx = 478, sy = 234;
-    wire(ctx, [p['5V'],[396,349],[491,349],[491,347]], C.red);
-    wire(ctx, [p.D9,[380,269],[380,381],[551,381],[551,347]], C.yellow);
-    wire(ctx, [p.D10,[363,309],[363,411],[611,411],[611,347]], C.teal);
-    wire(ctx, [p.GND,[338,440],[671,440],[671,347]], C.blue);
+    if (step === undefined || step >= 1) wire(ctx, [p['5V'],[396,349],[491,349],[491,347]], C.red, step === 1 ? 6 : 4);
+    if (step === undefined || step >= 2) wire(ctx, [p.D9,[380,269],[380,381],[551,381],[551,347]], C.yellow, step === 2 ? 6 : 4);
+    if (step === undefined || step >= 3) wire(ctx, [p.D10,[363,309],[363,411],[611,411],[611,347]], C.teal, step === 3 ? 6 : 4);
+    if (step === undefined || step >= 4) wire(ctx, [p.GND,[338,440],[671,440],[671,347]], C.blue, step === 4 ? 6 : 4);
     box(ctx, sx, sy, 240, 113, '#315b7b', 10, '#8cb9d4');
     for (const x of [sx + 57, sx + 180]) {
         ctx.beginPath(); ctx.arc(x, sy + 50, 29, 0, Math.PI * 2); ctx.fillStyle = '#bfd0d9'; ctx.fill();
@@ -121,22 +121,24 @@ function drawMicrobit(ctx, time) {
     }
     label(ctx, 'Màn hình 5 × 5 đã nối sẵn trên bo', 157, 520, 23, C.white, '700');
 }
-function diagram(ctx, plan, time) {
-    if (plan.topicId === 'arduino-led') drawLed(ctx, time);
-    else if (plan.topicId === 'arduino-distance') drawDistance(ctx, time);
+function diagram(ctx, plan, time, scene) {
+    if (plan.topicId === 'arduino-led') drawLed(ctx, time, scene.wiringStep);
+    else if (plan.topicId === 'arduino-distance') drawDistance(ctx, time, scene.wiringStep);
     else drawMicrobit(ctx, time);
 }
 function drawCode(ctx, plan, scene, progress) {
     const source = getTopic(plan.topicId).code.split('\n');
-    const limit = plan.topicId === 'arduino-distance' ? 13 : 15;
-    const offset = source.length > limit ? Math.min(source.length - limit, Math.floor(progress * (source.length - limit + 1))) : 0;
+    const limit = scene.codeRange ? 12 : plan.topicId === 'arduino-distance' ? 13 : 15;
+    const range = scene.codeRange;
+    const offset = range ? Math.max(0, Math.min(source.length - Math.min(limit, source.length), range[0] - 2))
+        : source.length > limit ? Math.min(source.length - limit, Math.floor(progress * (source.length - limit + 1))) : 0;
     box(ctx, 68, 184, 731, 370, '#08121f', 14, C.line);
     label(ctx, plan.topicId === 'microbit-led' ? 'main.py · MicroPython' : 'sketch.ino · Arduino Uno', 87, 214, 16, C.muted);
     const highlight = Math.floor(progress * limit) % Math.min(limit, source.length);
     source.slice(offset, offset + limit).forEach((value, index) => {
-        const y = 246 + index * 20;
-        if (index === highlight) box(ctx, 76, y - 16, 710, 20, '#173848', 3);
-        ctx.font = '14px "DejaVu Sans Mono", monospace'; ctx.fillStyle = '#648a9c'; ctx.fillText(String(offset + index + 1).padStart(2, ' '), 86, y);
+        const y = 246 + index * (range ? 24 : 20);
+        if (range ? offset + index + 1 >= range[0] && offset + index + 1 <= range[1] : index === highlight) box(ctx, 76, y - 16, 710, 20, '#173848', 3);
+        ctx.font = `${range ? 17 : 14}px "DejaVu Sans Mono", monospace`; ctx.fillStyle = '#648a9c'; ctx.fillText(String(offset + index + 1).padStart(2, ' '), 86, y);
         ctx.fillStyle = /\b(?:void|const|while|if|else|from|import)\b/.test(value) ? C.teal : /Serial|display|delay|sleep/.test(value) ? C.yellow : C.white;
         ctx.fillText(value, 119, y);
     });
@@ -182,8 +184,7 @@ function subtitle(ctx, narration, progress) {
 }
 
 /** Draw only reviewed geometry and plain text. No DOM, URLs, eval, SVG, or images. */
-export function renderVideoFrame(ctx, plan, timeSeconds = 0, { width = 1280, height = 720 } = {}) {
-    const normalized = validateVideoPlan(plan);
+function drawNormalizedFrame(ctx, normalized, cues, timeSeconds = 0, { width = 1280, height = 720 } = {}) {
     if (!ctx || typeof ctx.fillText !== 'function' || !Number.isFinite(width) || !Number.isFinite(height)
         || width < 160 || height < 90 || width > 4096 || height > 2304) throw Error('Video canvas dimensions are invalid');
     const time = Math.max(0, Math.min(normalized.durationSeconds, Number.isFinite(timeSeconds) ? timeSeconds : 0));
@@ -208,15 +209,24 @@ export function renderVideoFrame(ctx, plan, timeSeconds = 0, { width = 1280, hei
         if (index === sceneIndex) box(ctx, 44+index*segment, 143, Math.max(1,(segment-7)*progress), 5, C.teal, 2);
     });
     box(ctx, 44, 171, 765, 397, C.panel, 16);
-    if (scene.kind === 'code') drawCode(ctx, normalized, scene, progress);
+    if (scene.kind === 'code' || normalized.focus === 'code') drawCode(ctx, normalized, scene, progress);
     else if (scene.kind === 'experiment') drawExperiment(ctx, normalized, progress);
-    else diagram(ctx, normalized, time);
+    else diagram(ctx, normalized, time, scene);
     drawAside(ctx, scene, normalized, sceneIndex);
-    const cue = getCaptionCues(normalized).find(entry => time >= entry.startSeconds && time < entry.endSeconds);
+    const cue = cues.find(entry => time >= entry.startSeconds && time < entry.endSeconds);
     subtitle(ctx, cue?.text || '', 0);
     label(ctx, `Cảnh ${sceneIndex+1}/${normalized.scenes.length} · Hình ảnh minh họa bài học`, 44, 704, 12, C.muted);
     const seconds = Math.floor(time), total = Math.round(normalized.durationSeconds);
     label(ctx, `${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')} / ${String(Math.floor(total/60)).padStart(2,'0')}:${String(total%60).padStart(2,'0')}`, 1116, 704, 13, C.muted);
     ctx.restore();
     return { sceneIndex, sceneProgress: progress, totalDurationSeconds: normalized.durationSeconds };
+}
+
+/** Validate and compute captions once for an immutable render-session snapshot. */
+export function createVideoRenderer(plan) {
+    const normalized = validateVideoPlan(plan), cues = getCaptionCues(normalized);
+    return (ctx, timeSeconds = 0, options = {}) => drawNormalizedFrame(ctx, normalized, cues, timeSeconds, options);
+}
+export function renderVideoFrame(ctx, plan, timeSeconds = 0, options = {}) {
+    return createVideoRenderer(plan)(ctx, timeSeconds, options);
 }

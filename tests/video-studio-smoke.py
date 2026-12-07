@@ -26,6 +26,7 @@ try:
     page.goto(base+'/frontend/public/video-studio.html',wait_until='domcontentloaded')
     page.wait_for_function('Boolean(window.STROBOT_VIDEO_STUDIO?.plan)')
     expect(page.locator('#studioTopic option')).to_have_count(3)
+    expect(page.locator('#studioFocus option')).to_have_count(5)
     expect(page.locator('#studioScenes details')).to_have_count(5)
     expect(page.locator('#studioOrigin')).to_have_text('Bài có sẵn')
     expect(page.locator('#studioRender')).to_be_disabled()
@@ -54,6 +55,15 @@ try:
     expect(page.locator('#studioGlobalStatus')).to_contain_text('phạm vi')
     assert page.evaluate('window.STROBOT_VIDEO_STUDIO.plan.scenes[0].narration')==narration
     page.locator('#studioDescription').fill('Giải thích chậm cho người mới');page.locator('#studioCreate').click()
+    page.locator('#studioFocus').select_option('wiring');page.locator('#studioCreate').click()
+    page.wait_for_function('window.STROBOT_VIDEO_STUDIO.plan.focus==="wiring"')
+    expect(page.locator('#studioPlanSummary')).to_contain_text('Lắp mạch')
+    page.locator('#studioFocus').select_option('auto')
+    page.locator('#studioDescription').fill('Chỉ tập trung viết code và giải thích từng dòng chương trình.')
+    page.locator('#studioCreate').click()
+    page.wait_for_function('window.STROBOT_VIDEO_STUDIO.plan.focus==="code"')
+    expect(page.locator('#studioFocus')).to_have_value('auto')
+    expect(page.locator('#studioPlanSummary')).to_contain_text('Viết và giải thích code')
     page.evaluate('scrollTo(0,0)')
     page.screenshot(path=str(out/'studio-desktop.png'),full_page=True)
     page.set_viewport_size({'width':390,'height':844})
@@ -68,10 +78,51 @@ try:
         assert not any(stream['codec_type']=='audio' for stream in info['streams']),'Silent browser export must not pretend to have narration'
         packets=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','packet=pts_time','-of','json',str(video)],timeout=10))
         assert max(float(packet.get('pts_time',0)) for packet in packets['packets'])>=29
+    # Exercise current-session UI with a controlled authenticated client; no provider or real account.
+    page.evaluate('''async()=>{
+      const {createCatalogPlan}=await import('/frontend/src/modules/video-studio/core/index.mjs?v=studio-v2');
+      const studio=window.STROBOT_VIDEO_STUDIO;
+      window.__studioFixture={ai:0,render:0,status:0,downloads:0,failAi:false};
+      const calls=window.__studioFixture,id='11111111-1111-4111-8111-111111111111';
+      studio.account={user:{id:'fixture-owner'},sessionVersion:51,sessionOffline:false};
+      studio.client={
+        status:async()=>({aiAvailable:true,renderAvailable:true}),jobs:async()=>[],
+        createAiPlan:async input=>{calls.ai++;if(calls.failAi)throw Object.assign(new Error('Mạng gián đoạn'),{code:'NETWORK_ERROR'});return{plan:{...createCatalogPlan(input),origin:'ai'},planToken:'fixture'};},
+        render:async plan=>{calls.render++;return{id,title:plan.title,mode:'ai',status:'queued',progress:0};},
+        job:async()=>{calls.status++;if(calls.status===2)throw Object.assign(new Error('Read disconnected'),{code:'NETWORK_ERROR'});return{id,title:'Video kiểm tra',mode:'ai',status:calls.status>=3?'ready':'rendering',phase:'frames',progress:calls.status>=3?100:30,elapsedSeconds:calls.status*3};},
+        download:async(id,signal,onProgress)=>{calls.downloads++;onProgress?.({receivedBytes:0,totalBytes:16,percent:0});onProgress?.({receivedBytes:16,totalBytes:16,percent:100});return new Blob([new Uint8Array([0,0,0,16,102,116,121,112,105,115,111,109,0,0,0,0])],{type:'video/mp4'});},
+      };
+      studio.renderAccount();
+    }''')
+    expect(page.locator('[name=mode][value=ai]')).to_be_enabled()
+    page.locator('[name=mode][value=ai]').check()
+    page.locator('#studioDescription').fill('Giải thích từng dòng code Arduino cho người mới.')
+    assert page.evaluate('window.__studioFixture.ai')==0,'Choosing AI or entering a request must never call it automatically'
+    page.locator('#studioCreate').click()
+    expect(page.locator('#studioOrigin')).to_have_text('Lời giảng AI')
+    expect(page.locator('[name=mode][value=ai]')).to_be_checked()
+    assert page.evaluate('window.__studioFixture.ai')==1
+    assert page.evaluate('window.__studioFixture.render')==0,'Preview generation must not create MP4 automatically'
+    previous_plan=page.evaluate('JSON.stringify(window.STROBOT_VIDEO_STUDIO.plan)')
+    page.evaluate('window.__studioFixture.failAi=true')
+    page.locator('#studioCreate').click()
+    expect(page.locator('#studioGlobalStatus')).to_contain_text('Bản xem trước cũ được giữ lại')
+    assert page.evaluate('JSON.stringify(window.STROBOT_VIDEO_STUDIO.plan)')==previous_plan
+    assert page.evaluate('window.__studioFixture.ai')==2,'Failed AI generation must not retry itself'
+    page.locator('#studioRender').click()
+    expect(page.locator('#studioExportLabel')).to_contain_text('30%')
+    expect(page.locator('#studioExportStatus')).to_contain_text('Đây là tiến độ dựng video')
+    expect(page.locator('#studioExportStatus')).to_contain_text('đã sẵn sàng',timeout=20000)
+    assert page.evaluate('window.__studioFixture.render')==1,'Reconnect must only read the existing job'
+    assert page.evaluate('window.__studioFixture.status')==3
+    with page.expect_download() as item:page.get_by_role('button',name='Tải MP4',exact=True).click()
+    item.value.save_as(out/'fixture-download.mp4')
+    assert (out/'fixture-download.mp4').stat().st_size==16
+    assert page.evaluate('window.__studioFixture.downloads')==1
     assert not errors,errors
     assert not private_calls,private_calls
     browser.close()
-    print('PASS video studio UI: actual animated frames, three reviewed lessons, edit/export/import-ready project, timed captions, scope refusal, truthful local mode, mobile layout'+(' and real silent WebM' if a.webm else ''))
+    print('PASS video studio UI: focus selection/inference, animated previews, edit/export, scope refusal, mobile layout, explicit AI with draft retained on failure,30% job reconnect without resubmission and private MP4 download'+(' and real silent WebM' if a.webm else ''))
 finally:
  server.terminate()
  try:server.wait(timeout=5)

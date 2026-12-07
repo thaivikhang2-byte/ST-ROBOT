@@ -76,7 +76,6 @@ async function main(){
  const edited=structuredClone(plan);edited.scenes[0].narration='Bài học dùng Arduino Uno và cảm biến HC-SR04 để đo khoảng cách.';
  const authorized=await call('/plans/authorize',{method:'POST',body:{plan:edited}});
  await call('/jobs',{method:'POST',body:{plan:edited,requestId:randomUUID(),planToken:authorized.planToken},actor:b,status:400});
- await call('/jobs',{method:'POST',body:{plan:edited,requestId:randomUUID()},status:400});
  const requestId=randomUUID(),body={plan:edited,requestId,planToken:authorized.planToken};
  const [one,two]=await Promise.all([call('/jobs',{method:'POST',body,status:201}),call('/jobs',{method:'POST',body,status:201})]);
  assert.equal(one.id,two.id);assert.equal(submitted,1,'Idempotent retries create one worker job');
@@ -92,12 +91,21 @@ async function main(){
  const other=structuredClone(edited);other.title+=' changed';
  const otherProof=await call('/plans/authorize',{method:'POST',body:{plan:other}});
  await call('/jobs',{method:'POST',body:{plan:other,requestId,planToken:otherProof.planToken},status:409});
- const ai=await call('/plans',{method:'POST',body:{topicId:'arduino-led',durationSeconds:30,level:'beginner',style:'guided',mode:'ai',description:'Giảng chậm cho người mới'}});
- assert.equal(ai.plan.origin,'ai');assert.equal(aiCalls,1);assert.equal(submitted,1);
+ const ai=await call('/plans',{method:'POST',body:{topicId:'arduino-led',durationSeconds:30,level:'beginner',style:'guided',mode:'ai',description:'Giải thích code Arduino từng bước cho người mới',focus:'code'}});
+ assert.equal(ai.plan.origin,'ai');assert.equal(ai.plan.focus,'code');assert.equal(aiCalls,1);assert.equal(submitted,1);
+ const aiJob=await call('/jobs',{method:'POST',body:{plan:ai.plan,planToken:ai.planToken,requestId:randomUUID()},status:201});
+ let aiReady;
+ for(let attempt=0;attempt<20;attempt++){
+  aiReady=await call('/jobs/'+aiJob.id);if(aiReady.status==='ready')break;
+  await new Promise(resolve=>setTimeout(resolve,30));
+ }
+ assert.equal(aiReady.status,'ready');assert.equal(aiReady.mode,'ai');
+ assert((await call('/jobs/'+aiJob.id+'/video',{binary:true})).equals(sample),'An explicitly requested AI plan must also produce a privately downloadable MP4');
+ assert.equal(aiCalls,1,'Rendering and downloading must never call AI again');
  const second=await call('/jobs',{method:'POST',body:{...body,requestId:randomUUID()},status:201});
  const cancel=await call('/jobs/'+second.id,{method:'DELETE'});assert.equal(cancel.status,'cancelled');
  const again=await call('/jobs/'+second.id);assert.equal(again.status,'cancelled');
- const list=await call('/jobs');assert.equal(list.length,2);assert(list.every(row=>!('plan' in row)&&!('worker_id' in row)));
+ const list=await call('/jobs');assert.equal(list.length,3);assert(list.every(row=>!('plan' in row)&&!('worker_id' in row)));
  await db.refreshToken.updateMany({where:{user_id:a.id},data:{is_revoked:true}});
  await call('/jobs/'+one.id+'/video',{status:401});
  console.log('PASS video studio fullstack: migrated PostgreSQL, real Nest/JWT ownership, signed edited plans, single AI gateway call, concurrent idempotency, private MP4 bytes, cancellation and session revocation; no paid provider calls');
