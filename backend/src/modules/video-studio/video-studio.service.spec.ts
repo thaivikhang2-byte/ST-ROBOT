@@ -127,6 +127,24 @@ describe('Video lesson AI planning policy', () => {
     expect(f.worker.submit).not.toHaveBeenCalled();
   });
 
+  it('preserves both assembly and code scenes for combined micro:bit requests even when focus selector was stale', async () => {
+    const f = fixture('code'), description = 'làm cả code và lắp trên micro';
+    const dto: VideoStudioPlanDto = { ...f.dto, topicId: 'arduino-led', focus: 'code', durationSeconds: 60, description };
+    const reviewed = corePlan('createCatalogPlan', dto);
+    expect(reviewed.topicId).toBe('microbit-led'); expect(reviewed.focus).toBe('wiring-code');
+    expect(reviewed.scenes.some(scene => scene.kind === 'circuit')).toBe(true);
+    expect(reviewed.scenes.some(scene => scene.kind === 'code')).toBe(true);
+    f.catalog.create.mockResolvedValue(reviewed); f.selected.max_output_tokens = 8000;
+    const generated = { title: 'Chuẩn bị và lập trình trái tim trên micro:bit', scenes: reviewed.scenes.map(scene => ({
+      id: scene.id, title: scene.title, narration: scene.narration, bullets: scene.bullets,
+    })) };
+    f.gateway.chat.mockResolvedValue({ text: JSON.stringify(generated), finishReason: 'stop' });
+    const { plan } = await f.service.plan(actor, dto);
+    expect(plan).toMatchObject({ origin: 'ai', topicId: 'microbit-led', focus: 'wiring-code', durationSeconds: 60 });
+    expect(plan.scenes.filter(scene => scene.kind === 'circuit')).toHaveLength(2);
+    expect(plan.scenes.filter(scene => scene.kind === 'code')).toHaveLength(3);
+  });
+
   it('accepts a complete 90-second AI script wrapped in explanatory text without making another call', async () => {
     const f = fixture();
     f.reviewed.durationSeconds = 90;

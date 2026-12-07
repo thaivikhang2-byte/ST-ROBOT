@@ -124,7 +124,7 @@ function drawMicrobit(ctx, time, assembling = false) {
 function diagram(ctx, plan, time, scene) {
     if (plan.topicId === 'arduino-led') drawLed(ctx, time, scene.wiringStep);
     else if (plan.topicId === 'arduino-distance') drawDistance(ctx, time, scene.wiringStep);
-    else drawMicrobit(ctx, time, plan.focus === 'wiring');
+    else drawMicrobit(ctx, time, scene.kind === 'circuit');
 }
 function drawCode(ctx, plan, scene, progress) {
     const source = getTopic(plan.topicId).code.split('\n');

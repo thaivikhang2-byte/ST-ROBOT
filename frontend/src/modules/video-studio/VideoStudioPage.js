@@ -88,7 +88,7 @@ export async function recordSilentVideo(value, { signal, onProgress = () => {} }
 const jobState = job => ({ submitting: 'Đang kết nối bộ dựng', queued: 'Đang chờ dựng', rendering: 'Đang dựng video', ready: 'Sẵn sàng', failed: 'Chưa tạo được video', cancelled: 'Đã hủy' }[job.status] || 'Chưa rõ trạng thái');
 const jobPhase = job => job.status !== 'rendering' ? jobState(job) : ({ speech: 'Đang tạo giọng đọc', frames: 'Đang dựng hình', encoding: 'Đang ghép hình và tiếng', verifying: 'Đang kiểm tra tệp MP4' }[job.phase]
     || (job.progress < 30 ? 'Đang tạo giọng đọc' : job.progress < 90 ? 'Đang dựng hình' : 'Đang hoàn thiện MP4'));
-const focusName = focus => ({ overview: 'Toàn bộ bài học', wiring: 'Lắp mạch', code: 'Viết và giải thích code', testing: 'Chạy thử và sửa lỗi' }[focus] || 'Toàn bộ bài học');
+const focusName = focus => ({ overview: 'Toàn bộ bài học', wiring: 'Lắp mạch', code: 'Viết và giải thích code', testing: 'Chạy thử và sửa lỗi', 'wiring-code': 'Lắp mạch và viết code', 'wiring-testing': 'Lắp mạch và chạy thử', 'code-testing': 'Viết code và chạy thử' }[focus] || 'Toàn bộ bài học');
 const randomId = () => {
     if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
     const bytes = crypto.getRandomValues(new Uint8Array(16)); bytes[6] = bytes[6] & 15 | 64; bytes[8] = bytes[8] & 63 | 128;

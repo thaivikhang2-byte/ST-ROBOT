@@ -104,27 +104,62 @@ export function getTopic(topicId) {
     return topic;
 }
 
+const SINGLE_FOCUSES = ['wiring', 'code', 'testing'];
+const FOCUS_SCOPES = {
+    overview: ['wiring', 'code', 'testing'],
+    wiring: ['wiring'],
+    code: ['code'],
+    testing: ['testing'],
+    'wiring-code': ['wiring', 'code'],
+    'wiring-testing': ['wiring', 'testing'],
+    'code-testing': ['code', 'testing'],
+};
+const VALID_FOCUSES = Object.keys(FOCUS_SCOPES);
+const FOCUS_KINDS = {
+    wiring: ['circuit'],
+    code: ['code'],
+    testing: ['experiment'],
+    'wiring-code': ['circuit', 'code'],
+    'wiring-testing': ['circuit', 'experiment'],
+    'code-testing': ['code', 'experiment'],
+};
+function scopesToFocus(scopes) {
+    const ordered = SINGLE_FOCUSES.filter(scope => scopes.includes(scope));
+    if (!ordered.length) return null;
+    if (ordered.length === 1) return ordered[0];
+    if (ordered.length === 2) return ordered.join('-');
+    return 'overview';
+}
+
+/** Normalize inclusive idioms like "không chỉ... mà còn..." before parsing exclusions. */
+function normalizeRequestText(description) {
+    return plain(description)
+        .replace(/\b(?:khong|ko|k|chua)\s+chi\b([^,;.!?\n]{1,80}?)\b(?:ma\s+con|con\s+ca|ma\s+ca)\b/g, 'ca $1 va ')
+        .replace(/\bnot\s+only\b([^,;.!?\n]{1,80}?)\bbut\s+also\b/g, 'ca $1 va ');
+}
 /** Keep positive clauses so exclusions do not accidentally select a lesson. */
 function requestClauses(description) {
-    return plain(description).split(/[,;!?\n]|\.(?=\s|$)|\b(?:nhung|thay vao do|con chi|ma chi)\b/)
+    return normalizeRequestText(description).split(/[,;!?\n]|\.(?=\s|$)|\b(?:nhung|thay vao do|con chi|ma chi)\b/)
         .map(clause => clause.replace(/\b(?:khong|ko|k|bo qua|tranh|chua|dung)\b.*$/, '').trim()).filter(Boolean);
 }
 const focusKeywords = {
-    wiring: /(?:lap|dau|noi)\s*(?:rap|mach|mat|day)|cach cam|wiring|circuit assembly/,
-    code: /viet\s*(?:ma|code|chuong trinh)|giai thich.{0,15}(?:code|ma nguon)|lap trinh|\b(?:code|coding|programming)\b/,
-    testing: /kiem thu|chay thu|do kiem|xu ly loi|debug|testing/,
+    wiring: /(?:lap|dau|noi)\s*(?:rap|mach|mat|day)|\blap\b(?!\s*(?:trinh|lai|luan|tuc|khoi))|cach cam|chuan bi bo|ket noi bo|cam cap|wiring|circuit assembly|\bassembly\b/,
+    code: /viet\s*(?:ma|code|chuong trinh)|giai thich.{0,15}(?:code|ma nguon)|lap trinh|\b(?:code|coding|programming|micropython)\b/,
+    testing: /kiem thu|chay thu|do kiem|xu ly loi|sua loi|debug|testing/,
 };
-function detectFocus(clauses) {
+function detectFocuses(clauses, excluded = []) {
+    const found = new Set();
     for (const clause of clauses) {
-        const found = Object.entries(focusKeywords).map(([focus, pattern]) => ({ focus, index: clause.search(pattern) }))
-            .filter(value => value.index >= 0).sort((a, b) => a.index - b.index);
-        if (found.length) return found[0].focus;
+        for (const [focus, pattern] of Object.entries(focusKeywords)) {
+            if (!excluded.includes(focus) && pattern.test(clause)) found.add(focus);
+        }
     }
+    return SINGLE_FOCUSES.filter(focus => found.has(focus));
 }
 function resolveTopic(selected, clauses) {
     const positive = clauses.join(' ');
     const distance = /\bhc[\s-]*sr[\s-]*0?4\b|khoang cach|sieu am|ultrasonic/.test(positive);
-    const microbit = /\bmicro\s*:?\s*bit\b|micropython|image\.heart/.test(positive);
+    const microbit = /\bmicro\s*:?\s*bit\b|micropython|image\.heart|\b(?:tren|cho|bo|dung|voi|cua|lap|code)\s+micro\b(?!\s*(?:giay|second|s\b|usb|sd|controller|phone))/.test(positive);
     const arduino = /arduino|\buno\b/.test(positive);
     const unsupported = /\bdht[\s-]*\d+|\b(?:servo|esp32|esp8266|raspberry|l298n|mpu6050|pir|mq2|mq135)\b|cam bien (?:nhiet|do am|khi gas|anh sang)|\bdong\s+co\b/.test(positive);
     const unreviewedControl = distance && /(?:dieu khien|bat|tat|bao dong).{0,20}\b(?:led|den)\b|\b(?:led|den)\b.{0,20}(?:theo|khi|khoang cach)/.test(positive);
@@ -138,7 +173,7 @@ function resolveTopic(selected, clauses) {
     return selected.id;
 }
 
-/** Resolve reviewed content before any AI call. Explicit exclusive wording wins over a stale selector. */
+/** Resolve reviewed content before any AI call. Explicit exclusive or combined wording wins over a stale selector. */
 export function resolveVideoRequest(input) {
     if (!record(input)) fail('VIDEO_REQUEST_INVALID', 'Thông tin tạo video chưa hợp lệ.');
     const selected = getTopic(input.topicId);
@@ -150,17 +185,33 @@ export function resolveVideoRequest(input) {
     if (forbiddenScope.test(plain(description)))
         fail('VIDEO_TOPIC_OUT_OF_SCOPE', 'Mô tả cần bám bài STEM Robotics đã chọn; yêu cầu ngoài phạm vi chưa được hỗ trợ.');
     const requestedFocus = input.focus ?? 'auto';
-    if (!['auto', 'overview', 'wiring', 'code', 'testing'].includes(requestedFocus))
+    if (!['auto', ...VALID_FOCUSES].includes(requestedFocus))
         fail('VIDEO_REQUEST_INVALID', 'Chọn trọng tâm bài giảng trong danh sách.');
+    const normalized = normalizeRequestText(description);
     const clauses = requestClauses(description);
     const exclusive = clauses.filter(clause => /\b(?:chi|only|solely|rieng|duy nhat)\b/.test(clause));
     const priority = clauses.filter(clause => /\b(?:tap trung|chuyen ve|uu tien)\b/.test(clause));
-    const excluded = [...plain(description).matchAll(/\b(?:khong|ko|bo qua|tranh|dung)\b([^,;.!?\n]*)/g)]
+    const excluded = [...normalized.matchAll(/\b(?:khong|ko|k|bo qua|tranh|dung)\b([^,;.!?\n]*)/g)]
         .flatMap(match => Object.entries(focusKeywords).filter(([, pattern]) => pattern.test(match[1])).map(([focus]) => focus));
-    const selectedFocus = requestedFocus !== 'auto' && !excluded.includes(requestedFocus) ? requestedFocus : null;
-    const focus = detectFocus(exclusive) || selectedFocus || detectFocus(priority) || detectFocus(clauses) || 'overview';
+    const exclusiveScopes = detectFocuses(exclusive, excluded);
+    const priorityScopes = detectFocuses(priority, excluded);
+    const detectedScopes = detectFocuses(clauses, excluded);
+    const selectedScopes = requestedFocus !== 'auto'
+        ? FOCUS_SCOPES[requestedFocus].filter(scope => !excluded.includes(scope)) : [];
+    const selectedFocus = requestedFocus === 'overview' && excluded.length
+        ? scopesToFocus(selectedScopes)
+        : selectedScopes.length ? scopesToFocus(selectedScopes) : null;
+    const excludedFallback = excluded.length && !detectedScopes.length
+        ? scopesToFocus(SINGLE_FOCUSES.filter(scope => !excluded.includes(scope))) : null;
+    const focus = scopesToFocus(exclusiveScopes)
+        || (detectedScopes.length >= 2 ? scopesToFocus(detectedScopes) : null)
+        || selectedFocus
+        || scopesToFocus(priorityScopes)
+        || scopesToFocus(detectedScopes)
+        || excludedFallback
+        || 'overview';
     const topicId = resolveTopic(selected, clauses);
-    return { topicId, durationSeconds, level, style, description, focus,
+    return { topicId, durationSeconds, level, style, description, focus, scopes: [...FOCUS_SCOPES[focus]],
         topicChanged: topicId !== selected.id, focusChanged: requestedFocus !== 'auto' && focus !== requestedFocus,
         exclusive: Boolean(exclusive.length) };
 }
@@ -200,7 +251,15 @@ const lessons = {
     ],
 };
 
-const focusLabels = { overview: 'Tổng quan', wiring: 'Lắp mạch', code: 'Viết và giải thích code', testing: 'Chạy thử và xử lý lỗi' };
+const focusLabels = {
+    overview: 'Tổng quan',
+    wiring: 'Lắp mạch',
+    code: 'Viết và giải thích code',
+    testing: 'Chạy thử và xử lý lỗi',
+    'wiring-code': 'Lắp mạch và code',
+    'wiring-testing': 'Lắp mạch và kiểm thử',
+    'code-testing': 'Code và kiểm thử',
+};
 const wiringNotes = {
     'arduino-led': [
         'Rút USB và nguồn ngoài. Nối chân D8 đến một đầu điện trở 220 ôm.',
@@ -231,45 +290,46 @@ const codeNotes = {
         ['Xóa hình và điều chỉnh chu kỳ', 6, 7, 'display.clear tắt các điểm ảnh. sleep 500 tạo khoảng nghỉ. Đổi thời gian bật và tắt để so sánh nhịp của chương trình.', ['display.clear()', 'sleep(500)', 'Đơn vị thời gian là ms']],
     ],
 };
-function focusedScenes(topic, request) {
-    const base = lessons[topic.id].map(([kind, title, narration, bullets]) => ({ kind, title, narration, bullets: [...bullets] }));
-    if (request.focus === 'overview') return base;
-    if (request.focus === 'wiring') {
-        const prep = topic.id === 'arduino-led' ? {
-            kind: 'circuit', title: 'Chuẩn bị Arduino Uno, LED và điện trở',
-            narration: 'Chuẩn bị Arduino Uno, LED rời, điện trở 220 ôm và dây nối. Rút USB và nguồn ngoài trước khi đấu dây.',
-            bullets: ['Arduino Uno, LED rời', 'Điện trở 220 Ω', 'Ngắt toàn bộ nguồn'], wiringStep: 0,
-        } : topic.id === 'arduino-distance' ? {
-            kind: 'circuit', title: 'Chuẩn bị Uno và bốn chân HC-SR04',
-            narration: 'Chuẩn bị Uno, HC-SR04 và bốn dây nối. Đọc đúng nhãn VCC, TRIG, ECHO, GND trên cảm biến; ngắt nguồn khi lắp.',
-            bullets: ['Arduino Uno và HC-SR04', 'VCC · TRIG · ECHO · GND', 'Ngắt nguồn khi lắp'], wiringStep: 0,
-        } : {
-            kind: 'circuit', title: 'Chuẩn bị bo micro:bit và cáp dữ liệu',
-            narration: 'Chuẩn bị bo micro:bit và cáp USB truyền dữ liệu. Màn hình LED đã nối sẵn trên bo; bài này không cần LED rời.',
-            bullets: ['micro:bit V1 hoặc V2', 'Cáp USB truyền dữ liệu', 'LED tích hợp trên bo'],
-        };
-        const steps = topic.wiring.length ? topic.wiring.map((wire, i) => ({ kind: 'circuit',
-            title: `Bước ${i + 1}: ${wire.from} → ${wire.to}`, narration: wiringNotes[topic.id][i],
-            bullets: [`${wire.from} → ${wire.to}`, 'Ngắt nguồn khi đấu dây', `Đã nối ${i + 1}/${topic.wiring.length} đường`], wiringStep: i + 1,
-        })) : [
-            { kind: 'circuit', title: 'Nhận biết màn hình đã nối sẵn', narration: 'Màn hình 5 nhân 5 nằm ngay trên micro:bit. Không đấu thêm LED ngoài vào các chân cạnh bo để làm bài này.', bullets: ['Màn hình LED 5 × 5', 'Không đấu LED ngoài', 'Không thêm nguồn vào chân cạnh'] },
-        ];
-        const finish = topic.wiring.length ? {
-            kind: 'circuit', title: 'Đối chiếu toàn bộ đường nối',
-            narration: 'Đối chiếu từng đầu dây với sơ đồ. Kiểm tra đúng chân, đúng cực và không chạm chập trước khi cấp nguồn.',
-            bullets: ['Kiểm tra từng đầu dây', 'Đúng chân và đúng cực', 'Không để dây chạm chập'], wiringStep: topic.wiring.length,
-        } : {
-            kind: 'circuit', title: 'Kết nối cáp vào cổng USB của bo',
-            narration: 'Cắm cáp dữ liệu vào cổng USB của micro:bit và máy tính. Không đưa nguồn 5 V vào các chân cạnh bo.',
-            bullets: ['Cáp nối qua cổng USB', 'Đầu cắm chắc chắn', 'Không nối nguồn 5 V vào chân cạnh'],
-        };
-        return [prep, ...steps, finish];
-    }
-    if (request.focus === 'code') return codeNotes[topic.id].map(([title, first, last, narration, bullets]) => ({
+function wiringScenes(topic, compact = false) {
+    const prep = topic.id === 'arduino-led' ? {
+        kind: 'circuit', title: 'Chuẩn bị Arduino Uno, LED và điện trở',
+        narration: 'Chuẩn bị Arduino Uno, LED rời, điện trở 220 ôm và dây nối. Rút USB và nguồn ngoài trước khi đấu dây.',
+        bullets: ['Arduino Uno, LED rời', 'Điện trở 220 Ω', 'Ngắt toàn bộ nguồn'], wiringStep: 0,
+    } : topic.id === 'arduino-distance' ? {
+        kind: 'circuit', title: 'Chuẩn bị Uno và bốn chân HC-SR04',
+        narration: 'Chuẩn bị Uno, HC-SR04 và bốn dây nối. Đọc đúng nhãn VCC, TRIG, ECHO, GND trên cảm biến; ngắt nguồn khi lắp.',
+        bullets: ['Arduino Uno và HC-SR04', 'VCC · TRIG · ECHO · GND', 'Ngắt nguồn khi lắp'], wiringStep: 0,
+    } : {
+        kind: 'circuit', title: 'Chuẩn bị bo micro:bit và cáp dữ liệu',
+        narration: 'Chuẩn bị bo micro:bit V1 hoặc V2 và cáp USB truyền dữ liệu. Màn hình LED 5 nhân 5 đã nối sẵn trên bo; bài này không cần đấu LED ngoài.',
+        bullets: ['micro:bit V1 hoặc V2', 'Cáp USB truyền dữ liệu', 'LED 5 × 5 tích hợp, không đấu LED ngoài'],
+    };
+    const steps = topic.wiring.length ? topic.wiring.map((wire, i) => ({ kind: 'circuit',
+        title: `Bước ${i + 1}: ${wire.from} → ${wire.to}`, narration: wiringNotes[topic.id][i],
+        bullets: [`${wire.from} → ${wire.to}`, 'Ngắt nguồn khi đấu dây', `Đã nối ${i + 1}/${topic.wiring.length} đường`], wiringStep: i + 1,
+    })) : [
+        { kind: 'circuit', title: 'Nhận biết màn hình đã nối sẵn', narration: 'Màn hình 5 nhân 5 nằm ngay trên micro:bit. Không đấu thêm LED ngoài vào các chân cạnh bo để làm bài này.', bullets: ['Màn hình LED 5 × 5', 'Không đấu LED ngoài', 'Không thêm nguồn vào chân cạnh'] },
+    ];
+    const finish = topic.wiring.length ? {
+        kind: 'circuit', title: 'Đối chiếu toàn bộ đường nối',
+        narration: 'Đối chiếu từng đầu dây với sơ đồ. Kiểm tra đúng chân, đúng cực và không chạm chập trước khi cấp nguồn.',
+        bullets: ['Kiểm tra từng đầu dây', 'Đúng chân và đúng cực', 'Không để dây chạm chập'], wiringStep: topic.wiring.length,
+    } : {
+        kind: 'circuit', title: 'Kết nối cáp vào cổng USB của bo',
+        narration: 'Cắm cáp dữ liệu vào cổng USB của micro:bit và máy tính. Không đưa nguồn 5 V vào các chân cạnh bo.',
+        bullets: ['Cáp nối qua cổng USB', 'Đầu cắm chắc chắn', 'Không nối nguồn 5 V vào chân cạnh'],
+    };
+    if (!compact) return [prep, ...steps, finish];
+    return topic.wiring.length ? [prep, ...steps] : [prep, finish];
+}
+function codeScenes(topic) {
+    return codeNotes[topic.id].map(([title, first, last, narration, bullets]) => ({
         kind: 'code', title, narration: topic.id === 'microbit-led' && first === 1
             ? 'from microbit import đưa các lệnh của thư viện micro:bit vào chương trình. Đây là dòng nhập thư viện để sử dụng display, Image và sleep.' : narration,
         bullets: [...bullets], codeRange: [first, last],
     }));
+}
+function testingScenes(topic) {
     const tests = topic.id === 'arduino-distance' ? [
         ['Đối chiếu số đo với thước', 'Mở Serial 9600 baud, đặt vật phẳng trước cảm biến. Ghi số đo và khoảng cách theo thước để đối chiếu.', ['Serial ở 9600 baud', 'Dùng vật phẳng và thước', 'Ghi số đo thực tế']],
         ['Phân biệt thiếu Echo và số đo', 'Nếu chưa nhận Echo, chương trình in thông báo lỗi. Không coi đó là khoảng cách không centimet; kiểm tra nguồn và dây Trig, Echo.', ['duration == 0 là thiếu Echo', 'Không suy thành 0 cm', 'Ngắt nguồn trước khi sửa dây']],
@@ -279,15 +339,26 @@ function focusedScenes(topic, request) {
         ['Thay đổi thời gian có kiểm soát', 'Thử 250 mili giây bật và 750 mili giây tắt. Tổng thời gian theo mã vẫn một giây, nhưng khoảng sáng ngắn hơn.', ['250 ms bật + 750 ms tắt', 'Chu kỳ theo mã vẫn 1.000 ms', 'So sánh trước và sau']],
         ['Kiểm tra khi chưa sáng', topic.id === 'arduino-led' ? 'Ngắt nguồn rồi kiểm tra cực LED, điện trở và đường GND. Đối chiếu dây ở D8 với LED_PIN trong chương trình.' : 'Kiểm tra cáp dữ liệu, đúng phiên bản micro:bit và chương trình đã nạp. Bài này dùng LED tích hợp nên không cần đấu thêm dây.', ['Đối chiếu mã và bo', 'Kiểm tra kết nối', 'Sửa một lỗi rồi chạy lại']],
     ];
+    return tests.map(([title, narration, bullets]) => ({ kind: 'experiment', title, narration, bullets }));
+}
+function focusedScenes(topic, request) {
+    const base = lessons[topic.id].map(([kind, title, narration, bullets]) => ({ kind, title, narration, bullets: [...bullets] }));
+    if (request.focus === 'overview') return base;
+    if (request.focus === 'wiring') return wiringScenes(topic, false);
+    if (request.focus === 'code') return codeScenes(topic);
+    if (request.focus === 'wiring-code') return [...wiringScenes(topic, true), ...codeScenes(topic)];
+    if (request.focus === 'wiring-testing') return [...wiringScenes(topic, true), ...testingScenes(topic)];
+    if (request.focus === 'code-testing') return [...codeScenes(topic), ...testingScenes(topic)];
     return [{ ...base[0], title: `Kiểm thử: ${topic.title}`, narration: 'Video tập trung vào cách chạy thử, ghi kết quả và tìm nguyên nhân khi kết quả chưa đúng.' },
-        ...tests.map(([title, narration, bullets]) => ({ kind: 'experiment', title, narration, bullets })),
+        ...testingScenes(topic),
         { ...base[4], title: 'Ghi kết quả và kết luận', narration: 'Ghi rõ điều kiện, kết quả quan sát và phần đã sửa. Đối chiếu với dự đoán rồi lưu bài để lần thử sau có căn cứ so sánh.' }];
 }
 export function createCatalogPlan(input) {
     const request = assertStemRequest(input), topic = getTopic(request.topicId);
     const templates = focusedScenes(topic, request);
+    const combinedFocus = request.focus.includes('-');
     const weights = templates.map((scene, i) => request.focus === 'overview' ? [0.13, 0.23, 0.27, 0.2, 0.17][i]
-        : request.focus === 'code' || templates.length === 3 ? 1 / templates.length
+        : request.focus === 'code' || combinedFocus || templates.length === 3 ? 1 / templates.length
             : i === 0 || i === templates.length - 1 ? 0.08 : 0.84 / (templates.length - 2));
     let used = 0;
     const scenes = templates.map((scene, index) => {
@@ -323,12 +394,13 @@ export function validateVideoPlan(value) {
     if (!Array.isArray(value.scenes) || value.scenes.length < 3 || value.scenes.length > 8)
         fail('VIDEO_PLAN_INVALID', 'Kịch bản cần từ 3 đến 8 cảnh.');
     const focus = value.focus ?? 'overview';
-    if (!['overview', 'wiring', 'code', 'testing'].includes(focus)) fail('VIDEO_PLAN_INVALID', 'Trọng tâm kịch bản chưa hợp lệ.');
+    if (!VALID_FOCUSES.includes(focus)) fail('VIDEO_PLAN_INVALID', 'Trọng tâm kịch bản chưa hợp lệ.');
     const strictFocus = value.focusPolicy === 'exclusive-v1';
     if (value.focusPolicy !== undefined && !strictFocus) fail('VIDEO_PLAN_INVALID', 'Chính sách trọng tâm chưa được hỗ trợ.');
     const description = value.description === undefined ? '' : text(value.description, 1000, 'Mô tả', 0);
     if (forbiddenScope.test(plain(description))) fail('VIDEO_TOPIC_OUT_OF_SCOPE', 'Mô tả cần bám bài STEM Robotics.');
     const ids = new Set();
+    const allowedKinds = FOCUS_KINDS[focus];
     const scenes = value.scenes.map(scene => {
         if (!record(scene) || !['intro', 'circuit', 'code', 'experiment', 'recap'].includes(scene.kind))
             fail('VIDEO_PLAN_INVALID', 'Loại cảnh không được hỗ trợ.');
@@ -350,10 +422,17 @@ export function validateVideoPlan(value) {
         if (scene.wiringStep !== undefined && (!Number.isInteger(scene.wiringStep) || scene.wiringStep < 0
             || scene.wiringStep > topic.wiring.length || scene.kind !== 'circuit'))
             fail('VIDEO_PLAN_INVALID', 'Bước nối dây chưa hợp lệ.');
-        if (strictFocus) {
-            if (focus === 'wiring' && scene.kind !== 'circuit' || focus === 'code' && scene.kind !== 'code')
-                fail('VIDEO_FOCUS_MISMATCH', 'Kịch bản cần chỉ gồm đúng phần lắp mạch hoặc giải thích code đã yêu cầu.');
-            assertVideoFocusContent([scene.title, scene.narration, ...scene.bullets].join(' '), focus);
+        if (strictFocus && allowedKinds) {
+            if (focus === 'wiring' || focus === 'code' || focus.includes('-')) {
+                if (!allowedKinds.includes(scene.kind))
+                    fail('VIDEO_FOCUS_MISMATCH', 'Kịch bản cần chỉ gồm đúng các phần đã yêu cầu.');
+            }
+            const sceneText = [scene.title, scene.narration, ...scene.bullets].join(' ');
+            if (focus === 'wiring' || focus === 'code') assertVideoFocusContent(sceneText, focus);
+            else if (focus.includes('-')) {
+                if (scene.kind === 'circuit') assertVideoFocusContent(sceneText, 'wiring');
+                else if (scene.kind === 'code') assertVideoFocusContent(sceneText, 'code');
+            }
         }
         return { id, kind: scene.kind, title: text(scene.title, 140, 'Tên cảnh'), narration: assertStemNarration(scene.narration, { topicId: topic.id }),
             bullets: scene.bullets.map(item => text(item, 180, 'Ý chính')),
@@ -361,6 +440,12 @@ export function validateVideoPlan(value) {
             ...(scene.codeRange ? { codeRange: [...scene.codeRange] } : {}), ...(scene.wiringStep !== undefined ? { wiringStep: scene.wiringStep } : {}),
             ...(scene.narrationSeconds !== undefined ? { narrationSeconds: scene.narrationSeconds } : {}) };
     });
+    if (strictFocus && focus.includes('-')) {
+        for (const requiredKind of allowedKinds) {
+            if (!scenes.some(scene => scene.kind === requiredKind))
+                fail('VIDEO_FOCUS_MISMATCH', 'Kịch bản kết hợp cần có đủ tất cả các phần đã yêu cầu.');
+        }
+    }
     const actual = scenes.reduce((sum, scene) => sum + scene.durationSeconds, 0);
     if (!Number.isFinite(value.durationSeconds) || value.durationSeconds < 10 || value.durationSeconds > 180
         || Math.abs(actual - value.durationSeconds) > 0.1) fail('VIDEO_PLAN_INVALID', 'Tổng thời lượng cần khớp các cảnh và không vượt 180 giây.');
@@ -371,7 +456,7 @@ export function validateVideoPlan(value) {
             fail('VIDEO_PLAN_INVALID', 'Nguồn tham khảo chưa nằm trong tài liệu của bài.');
     }
     const title = assertStemNarration(text(value.title, 160, 'Tên video'), { topicId: topic.id });
-    if (strictFocus) assertVideoFocusContent(title, focus);
+    if (strictFocus && (focus === 'wiring' || focus === 'code')) assertVideoFocusContent(title, focus);
     return freeze({ version: 1, topicId: topic.id, title, language: 'vi',
         durationSeconds: actual, level: value.level, style: value.style, focus, ...(strictFocus ? { focusPolicy: 'exclusive-v1' } : {}), description, origin: value.origin,
         scenes, references: topic.references.map(item => ({ ...item })) });

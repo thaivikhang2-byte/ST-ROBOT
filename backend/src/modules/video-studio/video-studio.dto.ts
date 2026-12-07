@@ -6,7 +6,7 @@ export class VideoStudioPlanDto {
   @IsIn([30, 60, 90]) durationSeconds!: number;
   @IsIn(['beginner', 'intermediate']) level!: string;
   @IsIn(['guided', 'concise']) style!: string;
-  @IsOptional() @IsIn(['auto', 'overview', 'wiring', 'code', 'testing']) focus?: string;
+  @IsOptional() @IsIn(['auto', 'overview', 'wiring', 'code', 'testing', 'wiring-code', 'wiring-testing', 'code-testing']) focus?: string;
   @IsIn(['catalog', 'ai']) mode!: string;
 }
 

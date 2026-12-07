@@ -134,3 +134,60 @@ for(const focus of ['auto','code','wiring']) {
  assert.equal(actual.scenes.length,6);assert(actual.scenes.every(scene=>scene.kind==='circuit'&&!scene.code));
  assert.throws(()=>validateVideoPlan({...actual,title:'Giải thích mã đo khoảng cách HC-SR04'}),{code:'VIDEO_FOCUS_MISMATCH'});
 }
+
+// Multi-scope combined requests (cả ... và ..., vừa ... vừa ..., không chỉ ... mà còn ...) and exclusions.
+for (const topic of TOPICS) for (const focus of ['wiring-code','wiring-testing','code-testing']) for (const durationSeconds of [30,60,90]) {
+ const plan=createCatalogPlan({topicId:topic.id,focus,durationSeconds});
+ assert.equal(plan.focus,focus);assert.equal(plan.durationSeconds,durationSeconds);
+ assert.equal(plan.focusPolicy,'exclusive-v1');
+ assert.equal(getVideoTimeline(plan).at(-1).endSeconds,durationSeconds);
+ if(focus==='wiring-code') {
+  assert(plan.scenes.some(scene=>scene.kind==='circuit')&&plan.scenes.some(scene=>scene.kind==='code'));
+  assert(plan.scenes.every(scene=>scene.kind==='circuit'||scene.kind==='code'));
+ }
+ if(focus==='wiring-testing') {
+  assert(plan.scenes.some(scene=>scene.kind==='circuit')&&plan.scenes.some(scene=>scene.kind==='experiment'));
+  assert(plan.scenes.every(scene=>scene.kind==='circuit'||scene.kind==='experiment'));
+ }
+ if(focus==='code-testing') {
+  assert(plan.scenes.some(scene=>scene.kind==='code')&&plan.scenes.some(scene=>scene.kind==='experiment'));
+  assert(plan.scenes.every(scene=>scene.kind==='code'||scene.kind==='experiment'));
+ }
+}
+
+for (const [description,expectedTopic,expectedFocus] of [
+ ['làm cả code và lắp trên micro','microbit-led','wiring-code'],
+ ['vừa lắp mạch vừa giải thích code HC-SR04','arduino-distance','wiring-code'],
+ ['không chỉ code mà còn lắp ráp LED Arduino, không cần kiểm thử','arduino-led','wiring-code'],
+ ['chỉ làm cả lắp mạch và viết code micro:bit','microbit-led','wiring-code'],
+ ['làm bài micro:bit nhưng không cần kiểm thử','microbit-led','wiring-code'],
+ ['cả lắp mạch và chạy thử HC-SR04','arduino-distance','wiring-testing'],
+ ['vừa giải thích code vừa chạy thử LED Arduino','arduino-led','code-testing'],
+ ['cả lắp mạch, viết code và chạy thử LED Arduino','arduino-led','overview'],
+]) {
+ for (const staleFocus of ['auto','code','wiring']) {
+  if (description === 'làm bài micro:bit nhưng không cần kiểm thử' && staleFocus !== 'auto') continue;
+  const req=resolveVideoRequest({topicId:'arduino-led',focus:staleFocus,description});
+  assert.equal(req.topicId,expectedTopic,`${description} (${staleFocus})`);
+  assert.equal(req.focus,expectedFocus,`${description} (${staleFocus})`);
+ }
+}
+
+// Micro:bit combined wiring-code: must have both board prep (stating no external LED needed) and MicroPython code.
+const microCombined=createCatalogPlan({topicId:'arduino-led',focus:'code',durationSeconds:60,description:'làm cả code và lắp trên micro'});
+assert.equal(microCombined.topicId,'microbit-led');assert.equal(microCombined.focus,'wiring-code');
+assert.equal(microCombined.scenes.filter(scene=>scene.kind==='circuit').length,2);
+assert.equal(microCombined.scenes.filter(scene=>scene.kind==='code').length,3);
+assert(microCombined.scenes.some(scene=>scene.kind==='circuit'&&/không cần đấu LED ngoài/i.test(scene.narration)));
+assert(microCombined.scenes.some(scene=>scene.kind==='code'&&scene.code.includes('Image.HEART')));
+assert.throws(()=>validateVideoPlan({...microCombined,scenes:microCombined.scenes.filter(scene=>scene.kind==='code')}),{code:'VIDEO_FOCUS_MISMATCH'});
+assert.throws(()=>validateVideoPlan({...microCombined,scenes:microCombined.scenes.map((scene,i)=>i?scene:{...scene,kind:'experiment',code:undefined,codeRange:undefined})}),{code:'VIDEO_FOCUS_MISMATCH'});
+
+// Renderer draws both micro:bit built-in LED board and heart.py code in wiring-code plan.
+drawn.length=0;
+at=0;
+for(const scene of microCombined.scenes){renderVideoFrame(context,microCombined,at+scene.durationSeconds/2);at+=scene.durationSeconds;}
+assert(drawn.some(value=>value.includes('Màn hình 5 × 5 đã nối sẵn trên bo')));
+assert(drawn.some(value=>value.includes('heart.py')));
+assert(drawn.some(value=>value.includes('Image.HEART')));
+console.log('PASS multi-scope requests: combined wiring/code/testing detection, inclusive idioms, exclusions, micro:bit built-in LED accuracy and strict validation');
