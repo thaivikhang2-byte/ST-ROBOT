@@ -1,7 +1,9 @@
 import { getTopic, validateVideoPlan, getCaptionCues } from './catalog.mjs?v=studio-v3';
 
 const C = { background: '#071523', panel: '#102639', raised: '#18384c', line: '#2a4d61',
-    white: '#f1f7fa', muted: '#abc3cf', teal: '#56dfca', blue: '#6fbaff', yellow: '#ffd77e', red: '#ff8292' };
+    white: '#f1f7fa', muted: '#abc3cf', teal: '#56dfca', blue: '#6fbaff', yellow: '#ffd77e', red: '#ff8292',
+    purple: '#c084fc', orange: '#fb923c' };
+const WIRE_COLORS = [C.red, C.yellow, C.teal, C.blue, C.orange, C.purple];
 const FONT = '"DejaVu Sans", Arial, sans-serif';
 function box(ctx, x, y, width, height, fill, radius = 14, stroke) {
     const r = Math.min(radius, width / 2, height / 2);
@@ -14,6 +16,13 @@ function box(ctx, x, y, width, height, fill, radius = 14, stroke) {
 }
 function label(ctx, value, x, y, size = 20, color = C.white, weight = '400') {
     ctx.font = `${weight} ${size}px ${FONT}`; ctx.fillStyle = color; ctx.fillText(value, x, y);
+}
+function fitText(ctx, value, maxWidth, size = 15, weight = '600') {
+    ctx.font = `${weight} ${size}px ${FONT}`;
+    let s = String(value);
+    if (ctx.measureText(s).width <= maxWidth) return s;
+    while (s.length > 1 && ctx.measureText(s + '…').width > maxWidth) s = s.slice(0, -1);
+    return s + '…';
 }
 function lines(ctx, value, maximum) {
     const words = String(value).split(/\s+/); const result = []; let current = '';
@@ -121,26 +130,77 @@ function drawMicrobit(ctx, time, assembling = false) {
     }
     label(ctx, 'Màn hình 5 × 5 đã nối sẵn trên bo', 157, 520, 23, C.white, '700');
 }
+function drawCustomCircuit(ctx, plan, scene) {
+    const list = Array.isArray(scene.wiring) && scene.wiring.length ? scene.wiring : [];
+    const boardName = plan.board || getTopic(plan.topicId).board;
+    label(ctx, 'SƠ ĐỒ KẾT NỐI THEO YÊU CẦU', 76, 206, 15, C.teal, '700');
+    if (!list.length) {
+        box(ctx, 130, 232, 590, 230, '#123144', 18, '#64c7c6');
+        wrap(ctx, boardName, 164, 286, 520, { size: 24, gap: 32, color: C.white, weight: '700', count: 2 });
+        wrap(ctx, scene.title, 164, 352, 520, { size: 18, gap: 26, color: C.muted, count: 3 });
+        label(ctx, 'Ngắt nguồn trước khi thao tác linh kiện và dây nối', 76, 540, 16, C.muted);
+        return;
+    }
+    const shown = list.slice(0, 8);
+    const step = scene.wiringStep;
+    const topY = 224, availH = 286;
+    const rowH = Math.min(44, Math.floor(availH / shown.length));
+    const startY = topY + Math.floor((availH - rowH * shown.length) / 2);
+    const leftX = 76, leftW = 220, rightX = 468, rightW = 310;
+    box(ctx, leftX, startY - 12, leftW, rowH * shown.length + 24, '#176b75', 14, '#64c7c6');
+    label(ctx, fitText(ctx, boardName.split('·')[0].trim() || 'BO ĐIỀU KHIỂN', leftW - 24, 15, '700'), leftX + 12, startY - 22, 15, C.white, '700');
+    box(ctx, rightX, startY - 12, rightW, rowH * shown.length + 24, '#1b3a54', 14, '#8cb9d4');
+    label(ctx, 'LINH KIỆN / CẢM BIẾN', rightX + 12, startY - 22, 15, C.white, '700');
+    shown.forEach((entry, index) => {
+        const cy = startY + index * rowH + Math.floor(rowH / 2);
+        const color = WIRE_COLORS[index % WIRE_COLORS.length];
+        const active = step === undefined || index + 1 <= step;
+        const current = step !== undefined && index + 1 === step;
+        box(ctx, leftX + 10, cy - 13, leftW - 24, 26, current ? '#0c2c38' : '#0b1f2c', 6, current ? color : undefined);
+        label(ctx, fitText(ctx, entry.from, leftW - 38, 14, '700'), leftX + 18, cy + 5, 14, active ? C.white : C.muted, '700');
+        box(ctx, rightX + 14, cy - 13, rightW - 24, 26, current ? '#0c2c38' : '#0b1f2c', 6, current ? color : undefined);
+        label(ctx, fitText(ctx, entry.to, rightW - 38, 14, '700'), rightX + 22, cy + 5, 14, active ? C.white : C.muted, '700');
+        const fromPt = [leftX + leftW, cy], toPt = [rightX, cy];
+        if (active) {
+            wire(ctx, [fromPt, toPt], color, current ? 6 : 3.5);
+        } else {
+            ctx.save(); ctx.setLineDash([6, 6]);
+            wire(ctx, [fromPt, toPt], '#2c4d63', 2);
+            ctx.restore();
+        }
+    });
+    const statusText = step === 0 ? 'Bước chuẩn bị linh kiện · Ngắt toàn bộ nguồn trước khi đấu dây'
+        : step !== undefined ? `Đang kiểm tra đường nối ${Math.min(step, shown.length)}/${list.length} · Ngắt nguồn khi đổi dây`
+            : `Tổng ${list.length} đường nối chính · Kiểm tra đúng cực trước khi cấp nguồn`;
+    label(ctx, fitText(ctx, statusText, 710, 15, '400'), 76, 548, 15, C.muted);
+}
 function diagram(ctx, plan, time, scene) {
+    if (plan.custom || (Array.isArray(scene.wiring) && scene.wiring.length)) {
+        drawCustomCircuit(ctx, plan, scene);
+        return;
+    }
     if (plan.topicId === 'arduino-led') drawLed(ctx, time, scene.wiringStep);
     else if (plan.topicId === 'arduino-distance') drawDistance(ctx, time, scene.wiringStep);
     else drawMicrobit(ctx, time, scene.kind === 'circuit');
 }
 function drawCode(ctx, plan, scene, progress) {
-    const source = getTopic(plan.topicId).code.split('\n');
-    const limit = scene.codeRange ? 12 : plan.topicId === 'arduino-distance' ? 13 : 15;
+    const source = (scene.code || getTopic(plan.topicId).code).split('\n');
+    const limit = scene.codeRange ? 12 : source.length > 15 ? 13 : 15;
     const range = scene.codeRange;
     const offset = range ? Math.max(0, Math.min(source.length - Math.min(limit, source.length), range[0] - 2))
         : source.length > limit ? Math.min(source.length - limit, Math.floor(progress * (source.length - limit + 1))) : 0;
     box(ctx, 68, 184, 731, 370, '#08121f', 14, C.line);
-    label(ctx, plan.topicId === 'microbit-led' ? 'heart.py · micro:bit MicroPython' : plan.topicId === 'arduino-distance' ? 'hc-sr04.ino · Arduino Uno' : 'led-blink.ino · Arduino Uno', 87, 214, 16, C.muted);
+    const defaultFile = plan.topicId === 'microbit-led' ? 'heart.py · micro:bit MicroPython'
+        : plan.topicId === 'arduino-distance' ? 'hc-sr04.ino · Arduino Uno' : 'led-blink.ino · Arduino Uno';
+    const fileLabel = scene.codeFile ? `${scene.codeFile}${plan.board ? ' · ' + plan.board : ''}` : (plan.custom ? `sketch.ino · ${plan.board || 'STEM Robotics'}` : defaultFile);
+    label(ctx, fitText(ctx, fileLabel, 500, 16, '400'), 87, 214, 16, C.muted);
     const highlight = Math.floor(progress * limit) % Math.min(limit, source.length);
     source.slice(offset, offset + limit).forEach((value, index) => {
         const y = 246 + index * (range ? 24 : 20);
         if (range ? offset + index + 1 >= range[0] && offset + index + 1 <= range[1] : index === highlight) box(ctx, 76, y - 16, 710, 20, '#173848', 3);
-        ctx.font = `${range ? 17 : 14}px "DejaVu Sans Mono", monospace`; ctx.fillStyle = '#648a9c'; ctx.fillText(String(offset + index + 1).padStart(2, ' '), 86, y);
-        ctx.fillStyle = /\b(?:void|const|while|if|else|from|import)\b/.test(value) ? C.teal : /Serial|display|delay|sleep/.test(value) ? C.yellow : C.white;
-        ctx.fillText(value, 119, y);
+        ctx.font = `${range ? 15 : 14}px "DejaVu Sans Mono", monospace`; ctx.fillStyle = '#648a9c'; ctx.fillText(String(offset + index + 1).padStart(2, ' '), 86, y);
+        ctx.fillStyle = /\b(?:void|const|int|float|unsigned|long|bool|byte|while|for|if|else|from|import|def|return)\b/.test(value) ? C.teal : /Serial|display|delay|sleep|digitalWrite|pinMode|pulseIn|analogRead/.test(value) ? C.yellow : C.white;
+        ctx.fillText(fitText(ctx, value, 660, range ? 15 : 14, '400'), 119, y);
     });
     if (offset || source.length > limit) label(ctx, `Dòng ${offset + 1}–${Math.min(offset + limit,source.length)} / ${source.length}`, 605, 214, 13, C.muted);
 }
@@ -157,7 +217,7 @@ function drawExperiment(ctx, plan, progress) {
     const points = values.slice(0,shown).map((value, index) => [x + index / (values.length - 1)*w,
         distance ? y + h - value / 50*h : y + h - 25 - value*(h-50)]);
     wire(ctx, points, C.teal, 4);
-    label(ctx, distance ? 'Khoảng cách (cm)' : 'Trạng thái theo mã: tắt / bật', x, 520, 20, C.white, '700');
+    label(ctx, plan.custom ? 'Tín hiệu / trạng thái minh họa theo bài' : distance ? 'Khoảng cách (cm)' : 'Trạng thái theo mã: tắt / bật', x, 520, 20, C.white, '700');
     label(ctx, 'Thời gian →', x + w - 140, y + h + 28, 15, C.muted);
     label(ctx, 'Dữ liệu trong video được dựng để giải thích; hãy đo trên mạch thật.', x, 550, 15, C.muted);
 }
@@ -171,7 +231,7 @@ function drawAside(ctx, scene, plan, sceneIndex) {
         label(ctx, String(index+1), 854, y + 2, 15, C.teal, '700');
         y += wrap(ctx, bullet, 886, y + 1, 302, { size: 19, gap: 27, count: 3 }) + 19;
     });
-    const tag = plan.origin === 'ai' ? 'Kịch bản có AI hỗ trợ' : 'Bài giảng từ danh mục';
+    const tag = plan.origin === 'ai' ? 'Kịch bản do AI soạn theo yêu cầu' : 'Bài giảng từ danh mục';
     label(ctx, tag, 846, 533, 13, C.muted);
 }
 function subtitle(ctx, narration, progress) {
@@ -199,9 +259,9 @@ function drawNormalizedFrame(ctx, normalized, cues, timeSeconds = 0, { width = 1
     box(ctx, 44, 30, 41, 37, C.teal, 10); label(ctx, 'ST', 51, 56, 20, C.background, '700');
     label(ctx, 'ST-Robot', 98, 57, 26, C.white, '700');
     label(ctx, 'VIDEO BÀI GIẢNG STEM', 253, 55, 15, C.muted, '700');
-    const board = getTopic(normalized.topicId).board;
+    const board = normalized.board || getTopic(normalized.topicId).board;
     ctx.font = `16px ${FONT}`; const bw = Math.min(540, ctx.measureText(board).width + 32);
-    box(ctx, 1236-bw, 31, bw, 36, C.panel, 18); label(ctx, board, 1252-bw, 55, 16, C.muted);
+    box(ctx, 1236-bw, 31, bw, 36, C.panel, 18); label(ctx, fitText(ctx, board, bw - 24, 16, '400'), 1252-bw, 55, 16, C.muted);
     wrap(ctx, scene.title, 44, 118, 1160, { size: 34, gap: 41, weight: '700', count: 1 });
     const segment = 1192 / normalized.scenes.length;
     normalized.scenes.forEach((entry, index) => {

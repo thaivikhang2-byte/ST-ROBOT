@@ -191,3 +191,76 @@ assert(drawn.some(value=>value.includes('Màn hình 5 × 5 đã nối sẵn trê
 assert(drawn.some(value=>value.includes('heart.py')));
 assert(drawn.some(value=>value.includes('Image.HEART')));
 console.log('PASS multi-scope requests: combined wiring/code/testing detection, inclusive idioms, exclusions, micro:bit built-in LED accuracy and strict validation');
+
+// Custom AI STEM requests: arbitrary combinations (HC-SR04 + 2 LEDs, DHT11 + LCD, servo, etc.) work in AI mode.
+const hcsr2ledReq = resolveVideoRequest({
+ topicId: 'arduino-led', focus: 'auto', mode: 'ai', durationSeconds: 60,
+ description: 'chỉ cách lắp mạch HCSR04 kết hợp với 2 led nhấp nháy và viết code đi',
+});
+assert.equal(hcsr2ledReq.isCustom, true);
+assert.equal(hcsr2ledReq.focus, 'wiring-code');
+assert.equal(hcsr2ledReq.topicId, 'arduino-distance');
+
+for (const [desc, expectedFocus] of [
+ ['lắp mạch cảm biến DHT11 với màn hình LCD và viết code Arduino', 'wiring-code'],
+ ['chỉ viết code điều khiển servo theo khoảng cách HC-SR04', 'code'],
+ ['chỉ cách lắp mạch ESP32 với cảm biến PIR', 'wiring'],
+]) {
+ const req = resolveVideoRequest({ topicId: 'arduino-led', focus: 'auto', mode: 'ai', description: desc });
+ assert.equal(req.isCustom, true, desc);
+ assert.equal(req.focus, expectedFocus, desc);
+}
+
+// Validate and render a complete custom AI plan for HC-SR04 + 2 blinking LEDs.
+const customWiring = [
+ { from: '5V', to: 'HC-SR04 VCC' },
+ { from: 'D9', to: 'HC-SR04 TRIG' },
+ { from: 'D10', to: 'HC-SR04 ECHO' },
+ { from: 'D6', to: 'Điện trở 220 Ω → LED 1 (+)' },
+ { from: 'D7', to: 'Điện trở 220 Ω → LED 2 (+)' },
+ { from: 'GND', to: 'GND chung (HC-SR04 & 2 LED)' },
+];
+const customCode = `const byte TRIG_PIN = 9;
+const byte ECHO_PIN = 10;
+const byte LED1_PIN = 6;
+const byte LED2_PIN = 7;
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  pinMode(LED1_PIN, OUTPUT);
+  pinMode(LED2_PIN, OUTPUT);
+}
+
+void loop() {
+  digitalWrite(LED1_PIN, HIGH);
+  digitalWrite(LED2_PIN, LOW);
+  delay(250);
+  digitalWrite(LED1_PIN, LOW);
+  digitalWrite(LED2_PIN, HIGH);
+  delay(250);
+}`;
+const customPlan = validateVideoPlan({
+ version: 1, topicId: 'arduino-distance', custom: true, board: 'Arduino Uno · HC-SR04 + 2 LED',
+ title: 'Lắp mạch và code HC-SR04 kết hợp 2 LED nhấp nháy', language: 'vi',
+ durationSeconds: 60, level: 'beginner', style: 'guided', focus: 'wiring-code', focusPolicy: 'exclusive-v1',
+ description: 'chỉ cách lắp mạch HCSR04 kết hợp với 2 led nhấp nháy và viết code đi',
+ origin: 'ai', references: [],
+ scenes: [
+  { id: 'scene-1', kind: 'circuit', title: 'Đấu cảm biến HC-SR04 vào Arduino Uno', narration: 'Ngắt nguồn trước khi nối. Nối VCC vào 5V, TRIG vào D9, ECHO vào D10 và GND về GND.', bullets: ['VCC → 5V, GND → GND', 'TRIG → D9, ECHO → D10'], wiring: customWiring, wiringStep: 3, durationSeconds: 15 },
+  { id: 'scene-2', kind: 'circuit', title: 'Nối thêm 2 LED qua điện trở 220 Ω', narration: 'Nối chân D6 qua điện trở 220 ôm đến LED 1 và chân D7 qua điện trở 220 ôm đến LED 2, hai cực âm về GND chung.', bullets: ['D6 → 220 Ω → LED 1', 'D7 → 220 Ω → LED 2'], wiring: customWiring, wiringStep: 6, durationSeconds: 15 },
+  { id: 'scene-3', kind: 'code', title: 'Khai báo chân HC-SR04 và 2 LED', narration: 'Khai báo TRIG ở D9, ECHO ở D10, LED 1 ở D6 và LED 2 ở D7 rồi cấu hình OUTPUT và INPUT trong setup.', bullets: ['TRIG D9, ECHO D10', 'LED1 D6, LED2 D7'], code: customCode, codeFile: 'hcsr04-2led.ino', codeRange: [1, 12], durationSeconds: 15 },
+  { id: 'scene-4', kind: 'code', title: 'Tạo nhịp nhấp nháy luân phiên 2 LED', narration: 'Trong loop, bật LED 1 và tắt LED 2 trong 250 mili giây rồi đảo trạng thái để hai LED nhấp nháy xen kẽ.', bullets: ['LED 1 và LED 2 đảo nhau', 'Chu kỳ mỗi nhịp 250 ms'], code: customCode, codeFile: 'hcsr04-2led.ino', codeRange: [14, 21], durationSeconds: 15 },
+ ],
+});
+assert.equal(customPlan.custom, true);
+assert.equal(customPlan.board, 'Arduino Uno · HC-SR04 + 2 LED');
+drawn.length = 0;
+at = 0;
+for (const scene of customPlan.scenes) { renderVideoFrame(context, customPlan, at + scene.durationSeconds / 2); at += scene.durationSeconds; }
+assert(drawn.some(value => value.includes('HC-SR04 + 2 LED')));
+assert(drawn.some(value => value.includes('LED 1')));
+assert(drawn.some(value => value.includes('hcsr04-2led.ino')));
+assert(drawn.some(value => value.includes('LED2_PIN')));
+console.log('PASS custom AI STEM lessons: flexible hardware combinations (HC-SR04 + 2 LEDs, DHT11, servo, ESP32), dynamic schematic & custom code rendering');

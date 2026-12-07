@@ -16,8 +16,10 @@ const record = (value: unknown): value is Record<string, unknown> => Boolean(val
 const candidate = (value: unknown): value is Record<string, unknown> => record(value) && Array.isArray(value.scenes);
 
 /** A larger lesson needs room for its scene text and JSON framing, not another paid request. */
-export function videoPlanOutputBudget(plan: Pick<VideoStudioPlan, 'durationSeconds' | 'scenes'>, modelLimit: number) {
-  const requested = Math.max(1800, Math.min(4200, Math.ceil(1200 + plan.durationSeconds * 20 + plan.scenes.length * 200)));
+export function videoPlanOutputBudget(plan: Pick<VideoStudioPlan, 'durationSeconds' | 'scenes' | 'custom'>, modelLimit: number) {
+  const base = plan.custom ? 2000 : 1200;
+  const cap = plan.custom ? 5200 : 4200;
+  const requested = Math.max(1800, Math.min(cap, Math.ceil(base + plan.durationSeconds * 20 + plan.scenes.length * 200)));
   return Math.max(1, Math.min(requested, Number.isFinite(modelLimit) ? Math.floor(modelLimit) : requested));
 }
 
@@ -27,7 +29,7 @@ export function parseVideoPlanResponse(result: Pick<AiResult, 'text'> & Partial<
   if (['length', 'max_tokens', 'max_output_tokens', 'token_limit', 'max_completion_tokens', 'incomplete'].includes(reason))
     throw new VideoPlanResponseError('truncated');
   if (typeof result.text !== 'string' || !result.text.trim()) throw new VideoPlanResponseError('invalid');
-  if (result.text.length > 24000 || Buffer.byteLength(result.text) > 64000) throw new VideoPlanResponseError('oversized');
+  if (result.text.length > 32000 || Buffer.byteLength(result.text) > 80000) throw new VideoPlanResponseError('oversized');
   let text = result.text.replace(/^\uFEFF/, '').trim();
   // Some compatible models include a completed reasoning block in content. Do
   // not extract a draft JSON object from an unfinished thinking block.
@@ -70,6 +72,29 @@ export function parseVideoPlanResponse(result: Pick<AiResult, 'text'> & Partial<
 
 /** JSON mode is enabled only for a registry model that declares this capability. */
 export function videoPlanOutputSchema(plan: VideoStudioPlan) {
+  if (plan.custom) {
+    return { name: 'strobot_custom_video_lesson', schema: { type: 'object', additionalProperties: false,
+      required: ['title', 'board', 'scenes'], properties: {
+        title: { type: 'string', maxLength: 160 },
+        board: { type: 'string', maxLength: 80 },
+        codeFile: { type: 'string', maxLength: 60 },
+        code: { type: 'string', maxLength: 4500 },
+        wiring: { type: 'array', maxItems: 12, items: { type: 'object', additionalProperties: false,
+          required: ['from', 'to'], properties: { from: { type: 'string', maxLength: 60 }, to: { type: 'string', maxLength: 60 } } } },
+        scenes: { type: 'array', minItems: 3, maxItems: 8,
+          items: { type: 'object', additionalProperties: false, required: ['id', 'kind', 'title', 'narration', 'bullets'], properties: {
+            id: { type: 'string', maxLength: 40 },
+            kind: { type: 'string', enum: ['intro', 'circuit', 'code', 'experiment', 'recap'] },
+            title: { type: 'string', maxLength: 140 },
+            narration: { type: 'string', maxLength: 600 },
+            bullets: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', maxLength: 130 } },
+            wiringStep: { type: 'integer', minimum: 0, maximum: 12 },
+            codeRange: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer', minimum: 1 } },
+          } },
+        },
+      },
+    } };
+  }
   return { name: 'strobot_video_lesson', schema: { type: 'object', additionalProperties: false,
     required: ['title', 'scenes'], properties: {
       title: { type: 'string', maxLength: 160 },

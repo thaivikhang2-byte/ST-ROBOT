@@ -4,12 +4,17 @@ import { pathToFileURL } from 'node:url';
 import { DomainException } from '../../shared/sdk/errors/domain.exception';
 import { ErrorCode } from '../../shared/sdk/errors/error-codes.enum';
 
+export interface VideoStudioWire {
+  from: string;
+  to: string;
+}
 export interface VideoStudioScene {
   id: string; kind: string; title: string; narration: string;
-  bullets: string[]; code?: string; codeRange?: number[]; wiringStep?: number; durationSeconds: number; narrationSeconds?: number;
+  bullets: string[]; code?: string; codeFile?: string; codeRange?: number[];
+  wiring?: VideoStudioWire[]; wiringStep?: number; durationSeconds: number; narrationSeconds?: number;
 }
 export interface VideoStudioPlan {
-  version: number; topicId: string; title: string; language: string; durationSeconds: number;
+  version: number; topicId: string; title: string; board?: string; custom?: boolean; language: string; durationSeconds: number;
   level: string; style: string; focus?: string; focusPolicy?: string; description?: string; origin: 'catalog' | 'ai'; scenes: VideoStudioScene[];
   references: Array<{ title: string; url: string }>;
 }
@@ -47,6 +52,6 @@ export class VideoStudioCatalog {
       const plan = core.validateVideoPlan(value);
       for (const scene of plan.scenes) core.assertStemNarration([scene.title, scene.narration, ...scene.bullets].join('\n'), { topicId: plan.topicId });
       return plan;
-    } catch (error) { throw this.invalid(error, 'Kịch bản cần thuộc STEM Robotics, giữ sơ đồ và mã mẫu đã kiểm chứng, đúng giới hạn của video.'); }
+    } catch (error) { throw this.invalid(error, 'Kịch bản cần thuộc STEM Robotics, giữ cấu trúc hợp lệ và đúng giới hạn của video.'); }
   }
 }

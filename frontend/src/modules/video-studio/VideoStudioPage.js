@@ -1,6 +1,6 @@
 import { accountService } from '../../services/AccountService.js';
 import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v3';
-import { TOPICS, createCatalogPlan, validateVideoPlan, getVideoDuration, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v3';
+import { TOPICS, resolveVideoRequest, createCatalogPlan, validateVideoPlan, getVideoDuration, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v3';
 import { followVideoJob } from './VideoJobPolling.js?v=studio-v3';
 
 const node = (tag, text, className) => {
@@ -283,18 +283,18 @@ export class VideoStudioPage {
         const ticket = this.scope, controller = new AbortController(); this.operation = controller;
         this.markPreviewOutdated('Đang tạo kịch bản cho yêu cầu hiện tại.');
         try {
-            const catalogPlan = createCatalogPlan(input);
             if (mode === 'ai') {
-                this.busy = 'ai'; this.controls(); this.message(`AI đang soạn kịch bản: ${catalogPlan.title} · ${focusName(catalogPlan.focus)}…`);
+                const resolved = resolveVideoRequest({ ...input, mode: 'ai' });
+                this.busy = 'ai'; this.controls(); this.message(`AI đang soạn kịch bản theo yêu cầu · ${focusName(resolved.focus)}…`);
                 const result = await this.client.createAiPlan(input, controller.signal);
                 if (!this.current(ticket, controller.signal)) return;
                 const generated = validateVideoPlan(result.plan);
-                if (generated.origin !== 'ai' || generated.topicId !== catalogPlan.topicId || generated.focus !== catalogPlan.focus
-                    || catalogPlan.focusPolicy && generated.focusPolicy !== catalogPlan.focusPolicy)
+                if (generated.origin !== 'ai' || (!generated.custom && generated.topicId !== resolved.topicId) || generated.focus !== resolved.focus)
                     throw Object.assign(new Error('Máy chủ chưa trả kịch bản AI đúng bài và trọng tâm vừa yêu cầu. Cần cập nhật backend cùng phiên bản giao diện trước khi tạo lại.'), { code: 'VIDEO_PLAN_REQUEST_MISMATCH' });
                 this.setPlan(generated); this.previewCreated = true;
                 this.message(`Đã tạo kịch bản AI: ${this.plan.title} · ${focusName(this.plan.focus)}. Xem lại từng cảnh trước khi xuất.`);
             } else {
+                const catalogPlan = createCatalogPlan(input);
                 this.setPlan(catalogPlan); this.previewCreated = true; this.message('Đã tạo bản xem trước từ bài có sẵn. Bạn có thể sửa lời giảng ở từng cảnh rồi xuất video.');
             }
         } catch (error) {
