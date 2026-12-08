@@ -1,4 +1,4 @@
-import { getTopic, validateVideoPlan, getCaptionCues } from './catalog.mjs?v=studio-v6';
+import { getTopic, validateVideoPlan, getCaptionCues } from './catalog.mjs?v=studio-v7';
 
 const C = { background: '#071523', panel: '#102639', raised: '#18384c', line: '#2a4d61',
     white: '#f1f7fa', muted: '#abc3cf', teal: '#56dfca', blue: '#6fbaff', yellow: '#ffd77e', red: '#ff8292',

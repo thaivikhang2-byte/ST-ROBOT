@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Xưởng video bài học — ST-Robot</title>
-  <meta name="description" content="Tạo video bài học STEM Robotics với sơ đồ chuyển động, lời giảng và phụ đề. Xem, chỉnh sửa và xuất video theo nội dung đã chọn.">
+  <meta name="description" content="Tạo video bài giảng có hình chuyển động, phụ đề và giọng đọc tiếng Việt. Xem trước trực tiếp và tải về MP4 chỉ với một nút bấm.">
   <link rel="stylesheet" href="../src/assets/css/variables.css">
   <link rel="stylesheet" href="../src/assets/css/base.css">
   <link rel="stylesheet" href="../src/assets/css/layout.css">
   <link rel="stylesheet" href="../src/assets/css/components.css?v=guided-learning-v15">
-  <link rel="stylesheet" href="../src/modules/video-studio/video-studio.css?v=studio-v6">
+  <link rel="stylesheet" href="../src/modules/video-studio/video-studio.css?v=studio-v7">
 </head>
 <body>
   <a href="#main" class="skip-link">Chuyển đến nội dung chính</a>
@@ -19,58 +19,125 @@
     <div class="studio-heading">
       <div>
         <ol class="studio-breadcrumb" aria-label="Đường dẫn"><li><a href="hoclieu.html">Học liệu</a></li><li aria-current="page">Xưởng video</li></ol>
-        <span class="studio-eyebrow">STEM ROBOTICS · HỌC BẰNG HÌNH ẢNH</span>
         <h1>Xưởng video bài học</h1>
-        <p>Chọn một bài, điều chỉnh cách giảng và tạo video tập trung đúng phần cần học, với hình minh họa và phụ đề.</p>
       </div>
       <a class="studio-back" href="course.learning.html">Trở về phòng học <span aria-hidden="true">↗</span></a>
     </div>
 
-    <p id="studioGlobalStatus" class="studio-status" role="status" aria-live="polite">Bắt đầu với bài có sẵn. Xem trước và tải kịch bản ngay trên thiết bị.</p>
+    <p id="studioGlobalStatus" class="studio-status" role="status" aria-live="polite">Chọn bài học hoặc nhập yêu cầu bất kỳ rồi bấm Tạo video để xem trước có giọng đọc ngay.</p>
+
     <div class="studio-layout">
       <section class="studio-card studio-config" aria-labelledby="studioConfigTitle">
-        <div class="studio-section-heading"><span class="studio-step" aria-hidden="true">01</span><div><span class="studio-kicker">NỘI DUNG</span><h2 id="studioConfigTitle">Bạn muốn giảng bài nào?</h2></div></div>
+        <div class="studio-section-heading"><span class="studio-step" aria-hidden="true">01</span><div><h2 id="studioConfigTitle">Thiết lập video</h2></div></div>
         <form id="studioForm" method="post">
-          <div class="studio-field"><label for="studioTopic">Chủ đề</label><select id="studioTopic" name="topicId" required></select><p class="studio-hint">Bài có sẵn dùng 3 mẫu STEM cố định. Chọn AI soạn kịch bản để nhập tự do bất kỳ yêu cầu nào (1 LED, 2 LED, viết code, khoa học, thậm chí kể chuyện Tấm Cám…).</p></div>
-          <div class="studio-field"><label for="studioFocus">Video tập trung vào phần nào?</label><select id="studioFocus" name="focus"><option value="auto">Tự chọn theo mô tả</option><option value="overview">Toàn bộ bài học</option><option value="wiring">Lắp mạch từng bước</option><option value="code">Viết và giải thích code</option><option value="testing">Chạy thử và sửa lỗi</option><option value="wiring-code">Lắp mạch và viết code</option><option value="wiring-testing">Lắp mạch và chạy thử</option><option value="code-testing">Viết code và chạy thử</option></select></div>
-          <div class="studio-field"><label for="studioDescription">Bạn muốn video giải thích thế nào?</label><textarea id="studioDescription" name="description" rows="4" maxlength="1000" placeholder="Nhập bất kỳ nội dung video nào bạn muốn: lắp 1 LED Arduino, HC-SR04 + 2 LED + code, giải thích định luật Newton, hay kể chuyện Tấm Cám..."></textarea><p id="studioDescriptionHint" class="studio-hint">Mô tả giúp chọn trọng tâm bài học. Chọn AI để soạn kịch bản riêng theo yêu cầu.</p></div>
-          <div class="studio-form-grid">
-            <div class="studio-field"><label for="studioDuration">Thời lượng dự kiến</label><select id="studioDuration" name="durationSeconds"><option value="30">30 giây</option><option value="60" selected>60 giây</option><option value="90">90 giây</option></select></div>
-            <div class="studio-field"><label for="studioLevel">Trình độ</label><select id="studioLevel" name="level"><option value="beginner">Người mới</option><option value="intermediate">Đã biết cơ bản</option></select></div>
+          <div class="studio-field">
+            <label for="studioTopic">Bài học gợi ý</label>
+            <select id="studioTopic" name="topicId" required></select>
           </div>
-          <div class="studio-field"><label for="studioStyle">Cách trình bày</label><select id="studioStyle" name="style"><option value="guided">Giải thích từng bước</option><option value="concise">Ngắn gọn, tập trung ý chính</option></select></div>
-          <fieldset class="studio-modes"><legend>Nguồn kịch bản</legend><label><input type="radio" name="mode" value="catalog" checked><span><strong>Bài có sẵn</strong><small>Sắp xếp nội dung theo trọng tâm; không dùng credit AI.</small></span></label><label id="studioAiMode"><input type="radio" name="mode" value="ai" disabled><span><strong>AI soạn kịch bản</strong><small id="studioAiHint">Đăng nhập để kiểm tra khả năng soạn kịch bản bằng AI.</small></span></label></fieldset>
-          <button id="studioCreate" class="studio-button studio-primary" type="submit">Tạo bản xem trước <span aria-hidden="true">→</span></button>
+          <div class="studio-field">
+            <label for="studioFocus">Trọng tâm</label>
+            <select id="studioFocus" name="focus">
+              <option value="auto">Tự chọn theo mô tả</option>
+              <option value="overview">Toàn bộ bài học</option>
+              <option value="wiring">Lắp mạch từng bước</option>
+              <option value="code">Viết và giải thích code</option>
+              <option value="testing">Chạy thử và sửa lỗi</option>
+              <option value="wiring-code">Lắp mạch và viết code</option>
+              <option value="wiring-testing">Lắp mạch và chạy thử</option>
+              <option value="code-testing">Viết code và chạy thử</option>
+            </select>
+          </div>
+          <div class="studio-field">
+            <label for="studioDescription">Mô tả yêu cầu của bạn</label>
+            <textarea id="studioDescription" name="description" rows="3" maxlength="1000" placeholder="Để trống để dùng bài có sẵn, hoặc nhập tự do (VD: lắp HC-SR04 + 2 LED và viết code, 1 LED Arduino, kể chuyện Tấm Cám...)"></textarea>
+          </div>
+          <div class="studio-form-grid">
+            <div class="studio-field">
+              <label for="studioDuration">Thời lượng</label>
+              <select id="studioDuration" name="durationSeconds">
+                <option value="30">30 giây</option>
+                <option value="60" selected>60 giây</option>
+                <option value="90">90 giây</option>
+              </select>
+            </div>
+            <div class="studio-field">
+              <label for="studioLevel">Trình độ</label>
+              <select id="studioLevel" name="level">
+                <option value="beginner">Người mới</option>
+                <option value="intermediate">Đã biết cơ bản</option>
+              </select>
+            </div>
+          </div>
+          <div class="studio-field">
+            <label for="studioStyle">Cách trình bày</label>
+            <select id="studioStyle" name="style">
+              <option value="guided">Giải thích từng bước</option>
+              <option value="concise">Ngắn gọn, súc tích</option>
+            </select>
+          </div>
+          <button id="studioCreate" class="studio-button studio-primary" type="submit">Tạo video <span aria-hidden="true">→</span></button>
         </form>
-        <p class="studio-scope-note">Bạn có thể yêu cầu một phần riêng (chỉ lắp mạch, chỉ code) hoặc kết hợp nhiều phần (ví dụ: cả lắp mạch và viết code, không cần kiểm thử). AI chỉ được gọi khi bạn bấm tạo bản xem trước.</p>
       </section>
 
       <div class="studio-workspace">
         <section class="studio-card studio-preview" aria-labelledby="studioPreviewTitle">
-          <div class="studio-preview-head"><div class="studio-section-heading"><span class="studio-step" aria-hidden="true">02</span><div><span class="studio-kicker">BÀI GIẢNG CỦA BẠN</span><h2 id="studioPreviewTitle">Xem trước và chỉnh sửa</h2></div></div><span id="studioOrigin" class="studio-badge">Bài có sẵn</span></div>
-          <div class="studio-canvas-wrap"><canvas id="studioCanvas" width="960" height="540" aria-label="Bản xem trước video bài học có sơ đồ chuyển động" role="img"></canvas><div id="studioEmpty" class="studio-empty" hidden><span aria-hidden="true">▶</span><p>Tạo một bản xem trước để bắt đầu.</p></div></div>
-          <div class="studio-player"><button id="studioPlay" class="studio-play" type="button" aria-label="Phát bản xem trước" disabled>▶ Phát</button><label class="sr-only" for="studioSeek">Vị trí trong video</label><input id="studioSeek" type="range" min="0" max="60" value="0" step="0.1" disabled><output id="studioTime" for="studioSeek">0:00 / 1:00</output></div>
-          <p id="studioPreviewNote" class="studio-hint studio-preview-note">Bản xem trước có hình chuyển động và phụ đề. MP4 có giọng đọc được tạo ở bước xuất video.</p>
-          <div class="studio-plan-heading"><h3 id="studioPlanTitle">Bài học</h3><p id="studioPlanSummary" class="studio-hint"></p></div>
-          <div id="studioScenes" class="studio-scenes" aria-label="Các cảnh và lời giảng"></div>
-          <details class="studio-sources"><summary>Nguồn tham khảo của bài</summary><ul id="studioReferences"></ul></details>
-        </section>
-
-        <section class="studio-card studio-export" aria-labelledby="studioExportTitle">
-          <div class="studio-section-heading"><span class="studio-step" aria-hidden="true">03</span><div><span class="studio-kicker">HOÀN THÀNH</span><h2 id="studioExportTitle">Xuất và lưu video</h2></div></div>
-          <div class="studio-export-grid">
-            <div class="studio-export-option"><h3>MP4 có giọng đọc</h3><p>Video với giọng đọc tiếng Việt, sơ đồ chuyển động và phụ đề. Xem lại cách đọc tên linh kiện và thuật ngữ trước khi dùng để giảng.</p><button id="studioRender" class="studio-button studio-primary" type="button" disabled>Tạo MP4 có giọng đọc</button><p id="studioRenderHint" class="studio-hint">Đăng nhập để kiểm tra xuất MP4 và lưu theo tài khoản.</p><a id="studioSetupLink" class="studio-text-button" href="https://github.com/thaivikhang2-byte/ST-ROBOT/blob/main/docs/video-studio-setup.md" target="_blank" rel="noopener noreferrer" hidden>Hướng dẫn bật xuất MP4 dành cho quản trị viên</a></div>
-            <div class="studio-export-option"><h3>Xuất ngay trên thiết bị</h3><p>WebM có hình chuyển động và phụ đề, <strong>không có giọng đọc</strong>. Giữ tab mở trong thời gian ghi.</p><button id="studioWebm" class="studio-button studio-secondary" type="button" disabled>Tải WebM không giọng</button><p id="studioWebmHint" class="studio-hint"></p></div>
+          <div class="studio-preview-head">
+            <div class="studio-section-heading"><span class="studio-step" aria-hidden="true">02</span><div><h2 id="studioPreviewTitle">Xem trước & Tải video</h2></div></div>
+            <span id="studioOrigin" class="studio-badge">Sẵn sàng</span>
           </div>
-          <div id="studioExportProgress" class="studio-export-progress" hidden><label id="studioExportLabel" for="studioProgress">Đang xuất video…</label><progress id="studioProgress" max="100" value="0"></progress><button id="studioCancelExport" class="studio-text-button" type="button">Hủy xuất</button></div>
-          <div class="studio-download-tools" aria-label="Tải nội dung bài giảng"><button id="studioScript" class="studio-text-button" type="button" disabled>Tải kịch bản .txt</button><button id="studioSubtitles" class="studio-text-button" type="button" disabled>Tải phụ đề .srt</button><button id="studioProject" class="studio-text-button" type="button" disabled>Tải hồ sơ .json</button><label class="studio-text-button studio-import-label" for="studioImport">Mở hồ sơ .json<input id="studioImport" type="file" accept="application/json,.json"></label></div>
-          <p id="studioExportStatus" class="studio-hint" role="status" aria-live="polite"></p>
+          <div class="studio-canvas-wrap">
+            <canvas id="studioCanvas" width="960" height="540" aria-label="Bản xem trước video bài học" role="img"></canvas>
+            <div id="studioEmpty" class="studio-empty" hidden><span aria-hidden="true">▶</span><p>Bấm Tạo video để bắt đầu.</p></div>
+          </div>
+          <div class="studio-player">
+            <button id="studioPlay" class="studio-play" type="button" aria-label="Phát bản xem trước" disabled>▶ Phát</button>
+            <button id="studioVoiceToggle" class="studio-voice-btn" type="button" aria-pressed="true" title="Bật hoặc tắt giọng đọc khi xem trước">🔊 Có tiếng</button>
+            <label class="sr-only" for="studioSeek">Vị trí trong video</label>
+            <input id="studioSeek" type="range" min="0" max="60" value="0" step="0.1" disabled>
+            <output id="studioTime" for="studioSeek">0:00 / 1:00</output>
+          </div>
+          <div class="studio-action-bar">
+            <div class="studio-plan-heading">
+              <h3 id="studioPlanTitle">Bài học</h3>
+              <p id="studioPlanSummary" class="studio-hint"></p>
+            </div>
+            <div class="studio-download-primary">
+              <button id="studioRender" class="studio-button studio-primary" type="button" disabled>⬇ Tải video MP4</button>
+            </div>
+          </div>
+          <div id="studioExportProgress" class="studio-export-progress" hidden>
+            <label id="studioExportLabel" for="studioProgress">Đang tạo video MP4 có giọng đọc…</label>
+            <progress id="studioProgress" max="100" value="0"></progress>
+            <button id="studioCancelExport" class="studio-text-button" type="button">Hủy</button>
+          </div>
+          <p id="studioExportStatus" class="studio-hint studio-export-status" role="status" aria-live="polite"></p>
+          <a id="studioSetupLink" class="studio-text-button studio-setup-link" href="https://github.com/thaivikhang2-byte/ST-ROBOT/blob/main/docs/video-studio-setup.md" target="_blank" rel="noopener noreferrer" hidden>Hướng dẫn bật xuất MP4 (Quản trị viên)</a>
+
+          <details class="studio-drawer">
+            <summary>Chỉnh sửa lời giảng & Tải kịch bản / phụ đề</summary>
+            <div id="studioScenes" class="studio-scenes" aria-label="Các cảnh và lời giảng"></div>
+            <div class="studio-download-tools" aria-label="Tải nội dung phụ trợ">
+              <button id="studioScript" class="studio-text-button" type="button" disabled>Tải kịch bản .txt</button>
+              <button id="studioSubtitles" class="studio-text-button" type="button" disabled>Tải phụ đề .srt</button>
+              <button id="studioProject" class="studio-text-button" type="button" disabled>Lưu hồ sơ .json</button>
+              <label class="studio-text-button studio-import-label" for="studioImport">Mở hồ sơ .json<input id="studioImport" type="file" accept="application/json,.json"></label>
+            </div>
+            <details class="studio-sources"><summary>Nguồn tham khảo</summary><ul id="studioReferences"></ul></details>
+          </details>
+
+          <details id="studioLibraryDrawer" class="studio-drawer" hidden>
+            <summary>Video đã lưu trên tài khoản</summary>
+            <div class="studio-library-bar">
+              <p id="studioLibraryHint" class="studio-hint">Video đã tải được lưu tự động trong cơ sở dữ liệu tài khoản.</p>
+              <button id="studioRefreshJobs" class="studio-text-button" type="button" disabled>Tải lại</button>
+            </div>
+            <div id="studioJobs"></div>
+          </details>
         </section>
-        <section class="studio-card studio-library" aria-labelledby="studioLibraryTitle"><div class="studio-library-head"><div><span class="studio-kicker">THEO TÀI KHOẢN</span><h2 id="studioLibraryTitle">Video đã tạo</h2></div><button id="studioRefreshJobs" class="studio-text-button" type="button" disabled>Tải lại</button></div><p id="studioLibraryHint" class="studio-hint">Đăng nhập để xem video đã tạo của bạn.</p><div id="studioJobs"></div></section>
       </div>
     </div>
   </main>
   <div id="footer-container"></div><div id="backtotop-container"></div><div id="chatbox-container"></div>
-  <script type="module" src="../src/app.js?v=video-studio-v6"></script>
+  <script type="module" src="../src/app.js?v=video-studio-v7"></script>
 </body>
 </html>
