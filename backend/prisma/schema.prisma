@@ -425,10 +425,10 @@ model AiModel {
 model AiQuotaPolicy {
   id                 String @id @db.VarChar(50)
   user_id            String? @unique @db.Uuid
-  daily_requests     Int @default(20)
-  daily_tokens       Int @default(50000)
-  requests_per_minute Int @default(5)
-  max_concurrent     Int @default(1)
+  daily_requests     Int @default(200)
+  daily_tokens       Int @default(1000000)
+  requests_per_minute Int @default(15)
+  max_concurrent     Int @default(3)
   lock_version       Int @default(0)
   updated_at         DateTime @updatedAt
   user               User? @relation(fields: [user_id], references: [id], onDelete: Cascade)

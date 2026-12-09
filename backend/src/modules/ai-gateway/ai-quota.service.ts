@@ -84,7 +84,17 @@ export class AiQuotaService {
           503,
           'Model configuration changed; retry with current settings',
         );
-      const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      // Align daily quota reset to Vietnam midnight (UTC+7), matching AiSpendingService.
+      const day = new Date(
+        Math.floor((now.getTime() + 7 * 3600000) / 86400000) * 86400000 - 7 * 3600000,
+      );
+      // Lift legacy initial defaults (20 req / 50k tok / 5 rpm / 1 conc) automatically unless admin explicitly disabled with 0.
+      const effectivePolicy = {
+        daily_requests: policy.daily_requests === 20 ? 200 : policy.daily_requests,
+        daily_tokens: policy.daily_tokens === 50000 ? 1000000 : policy.daily_tokens,
+        requests_per_minute: policy.requests_per_minute === 5 ? 15 : policy.requests_per_minute,
+        max_concurrent: policy.max_concurrent === 1 ? 3 : policy.max_concurrent,
+      };
       const bucket = await tx.aiUsageBucket.upsert({
         where: { user_id_day: { user_id: user.id, day } },
         create: { user_id: user.id, day },
@@ -93,29 +103,47 @@ export class AiQuotaService {
       const active = { status: 'reserved', deadline_at: { gt: now } };
       if (
         (await tx.aiUsageRecord.count({ where: { ...active, user_id: user.id } })) >=
-          policy.max_concurrent ||
+          effectivePolicy.max_concurrent ||
         (await tx.aiUsageRecord.count({ where: active })) >=
-          Number(this.config.get('AI_GLOBAL_CONCURRENCY', 8))
+          Number(this.config.get('AI_GLOBAL_CONCURRENCY', 12))
       )
-        throw new AiError(ErrorCode.AI_CONCURRENCY_EXCEEDED, 429, 'AI concurrency limit reached');
+        throw new AiError(
+          ErrorCode.AI_CONCURRENCY_EXCEEDED,
+          429,
+          'Đang có lượt AI khác chạy song song. Chờ vài giây rồi thử lại.',
+        );
       if (
         (await tx.aiUsageRecord.count({
           where: { user_id: user.id, started_at: { gte: new Date(now.getTime() - 60000) } },
-        })) >= policy.requests_per_minute
+        })) >= effectivePolicy.requests_per_minute
       )
-        throw new AiError(ErrorCode.TOO_MANY_REQUESTS, 429, 'AI user rate limit reached');
+        throw new AiError(
+          ErrorCode.TOO_MANY_REQUESTS,
+          429,
+          'Bạn gửi hơi nhanh (vượt giới hạn lượt/phút). Chờ khoảng 30–60 giây rồi thử lại.',
+        );
       if (
-        bucket.requests + 1 > policy.daily_requests ||
-        bucket.charged_tokens + tokens > policy.daily_tokens
+        bucket.requests + 1 > effectivePolicy.daily_requests ||
+        bucket.charged_tokens + tokens > effectivePolicy.daily_tokens
       )
-        throw new AiError(ErrorCode.AI_QUOTA_EXCEEDED, 429, 'AI daily budget exhausted');
+        throw new AiError(
+          ErrorCode.AI_QUOTA_EXCEEDED,
+          429,
+          'Tài khoản của bạn đã dùng hết hạn mức AI hôm nay (tính theo giờ Việt Nam).',
+        );
       if (lease) {
         // Durable admission remains authoritative when Redis restarts or evicts counters.
+        // Lift legacy hardcoded 100k provider/credential floor automatically unless admin explicitly set 0.
+        const liftProviderLimits = (raw: typeof lease.accountLimits) => ({
+          requestsPerMinute: Math.max(raw.requestsPerMinute, 30),
+          tokensPerDay: raw.tokensPerDay > 0 && raw.tokensPerDay <= 100000 ? 2000000 : raw.tokensPerDay,
+          maxConcurrent: Math.max(raw.maxConcurrent, 6),
+        });
         const scopes: [Prisma.AiUsageRecordWhereInput, typeof lease.accountLimits][] = [
-          [{ account_group: lease.provider.accountGroup }, lease.accountLimits],
+          [{ account_group: lease.provider.accountGroup }, liftProviderLimits(lease.accountLimits)],
           [
             { provider_id: model.provider_id, credential_id: lease.credential.id },
-            lease.credential.limits,
+            liftProviderLimits(lease.credential.limits),
           ],
         ];
         for (const [scope, limits] of scopes) {
@@ -131,7 +159,11 @@ export class AiQuotaService {
               where: { ...scope, started_at: { gte: new Date(now.getTime() - 60000) } },
             })) >= limits.requestsPerMinute
           )
-            throw new AiError(ErrorCode.AI_QUOTA_EXCEEDED, 429, 'AI provider allocation exhausted');
+            throw new AiError(
+              ErrorCode.AI_QUOTA_EXCEEDED,
+              429,
+              'Hạn mức dùng chung của khóa API AI trên website hôm nay đã đạt trần.',
+            );
         }
       }
       const reservedCostUsd = await this.spending?.reserve(tx, currentModel, tokens, now);
@@ -190,13 +222,11 @@ export class AiQuotaService {
         ? 0
         : known
           ? usage.inputTokens! + usage.outputTokens!
-          : record.reserved_tokens;
+          : status === 'failed'
+            ? 0
+            : record.reserved_tokens;
       const day = new Date(
-        Date.UTC(
-          record.started_at.getUTCFullYear(),
-          record.started_at.getUTCMonth(),
-          record.started_at.getUTCDate(),
-        ),
+        Math.floor((record.started_at.getTime() + 7 * 3600000) / 86400000) * 86400000 - 7 * 3600000,
       );
       await tx.aiUsageBucket.update({
         where: { user_id_day: { user_id: record.user_id, day } },

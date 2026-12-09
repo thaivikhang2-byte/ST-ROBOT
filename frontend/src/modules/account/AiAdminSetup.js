@@ -149,7 +149,12 @@ export class AiSetupClient {
             const endpointId = previous?.endpoints?.[0]?.id || 'main';
             const caps = ['chat', 'tools', 'model-list', 'vision',
                 ...(['gemini', 'openai', 'anthropic'].includes(value.type) ? ['reasoning_context'] : [])];
-            const limits = previous?.limits || { requestsPerMinute: 10, tokensPerDay: 100000, maxConcurrent: 2 };
+            const prevLimits = previous?.limits;
+            const limits = {
+                requestsPerMinute: Math.max(prevLimits?.requestsPerMinute || 30, 30),
+                tokensPerDay: prevLimits?.tokensPerDay > 100000 ? prevLimits.tokensPerDay : 2000000,
+                maxConcurrent: Math.max(prevLimits?.maxConcurrent || 6, 6),
+            };
             const endpoints = previous?.endpoints?.length
                 ? previous.endpoints.map((endpoint, index) => index === 0
                     ? { ...endpoint, baseUrl: value.baseUrl, enabled: true, capabilities: caps } : endpoint)

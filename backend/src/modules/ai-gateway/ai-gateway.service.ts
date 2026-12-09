@@ -299,8 +299,8 @@ export class AiGatewayService {
         this.validateJson(tool.parameters);
       }
     }
-    // UTF-8 bytes plus per-message framing provide a conservative reservation, not a reported tokenizer count.
-    const inputBound = Buffer.byteLength(textRequest) + dto.messages.length * 256 + 1024
+    // Vietnamese UTF-8 averages ~2.5-3 bytes/char (~3+ bytes/token); avoid 4x over-reservation that trips daily quotas.
+    const inputBound = Math.ceil(Buffer.byteLength(textRequest) / 3) + dto.messages.length * 64 + 256
       + images.length * AI_INLINE_IMAGE_LIMITS.reservedTokensPerImage;
     const output = dto.maxOutputTokens ?? 1024;
     if (

@@ -12,7 +12,13 @@ export function videoStudioErrorMessage(error) {
     if (error?.status === 403) return 'Tài khoản chưa có quyền sử dụng chức năng này. Kiểm tra xác nhận tài khoản hoặc báo người quản trị.';
     if (error?.code?.startsWith('VIDEO_STUDIO_') || error?.code?.startsWith('FILE_'))
         return typeof error?.message === 'string' && error.message.trim() ? error.message.slice(0, 400) : 'Chưa tải được tệp video. Kịch bản vẫn được giữ trong tài khoản.';
-    if (error?.status === 429) return 'Đang đạt giới hạn tạo video. Chờ các lượt đang xử lý hoàn tất rồi thử lại.';
+    if (error?.status === 429) {
+        if (error?.code === 'AI_UPSTREAM_RATE_LIMIT')
+            return 'Nhà cung cấp AI bên ngoài (Gemini/Woku) đang quá tải hoặc hết hạn mức key. Chờ 30–60 giây rồi thử lại.';
+        if (typeof error?.message === 'string' && /[àáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]/i.test(error.message))
+            return error.message.slice(0, 300);
+        return 'Đang đạt giới hạn tạo video hoặc gọi AI. Chờ một lúc rồi thử lại.';
+    }
     if (error?.status === 404) return 'Máy chủ chưa có phiên bản xưởng video mới. Bạn vẫn có thể xem trước và xuất nội dung trên thiết bị.';
     if (error?.status === 503 || error?.code === 'VIDEO_STUDIO_UNAVAILABLE') return 'Chức năng xuất MP4 chưa sẵn sàng. Bản xem trước và nội dung của bạn vẫn được giữ.';
     if (error?.status === 400 || error?.code?.startsWith('VIDEO_') || error?.code?.startsWith('STEM_'))

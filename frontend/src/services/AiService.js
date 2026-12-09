@@ -218,7 +218,17 @@ export function createAiClient({ fetchImpl = (...args) => globalThis.fetch(...ar
             const incompatibleModel = status === 400 && backendCode === 'AI_CAPABILITY_UNSUPPORTED';
             const message = status === 401 ? 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để trợ lý đọc đúng dữ liệu của bạn.'
                 : status === 403 ? 'Tài khoản cần được xác nhận và cấp quyền sử dụng trợ lý. Hãy kiểm tra trong trang Tài khoản hoặc liên hệ quản trị viên.'
-                : status === 429 ? 'Trợ lý tài khoản đang đạt giới hạn sử dụng. Vui lòng thử lại sau.'
+                : status === 429 ? (
+                    backendCode === 'AI_UPSTREAM_RATE_LIMIT'
+                        ? 'Nhà cung cấp AI bên ngoài (Gemini/Woku) đang giới hạn tốc độ hoặc hết hạn mức key. Chờ 30–60 giây rồi thử lại hoặc kiểm tra key.'
+                        : typeof error?.message === 'string' && /[àáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]/i.test(error.message)
+                            ? error.message.slice(0, 300)
+                            : backendCode === 'TOO_MANY_REQUESTS'
+                                ? 'Bạn gửi hơi nhanh (vượt giới hạn lượt/phút). Chờ khoảng 30–60 giây rồi thử lại.'
+                                : backendCode === 'AI_CONCURRENCY_EXCEEDED'
+                                    ? 'Đang có lượt AI khác chạy song song. Chờ vài giây rồi thử lại.'
+                                    : 'Trợ lý tài khoản đang đạt giới hạn sử dụng. Vui lòng thử lại sau.'
+                )
                 : disabled ? 'Agent tài khoản đang tắt. Quản trị viên mở Cấu hình AI của hệ thống trong trang Tài khoản, lưu kết nối/mô hình rồi bấm Bật agent.'
                 : missingModel ? 'Agent tài khoản chưa có mô hình khả dụng. Quản trị viên kiểm tra ID mô hình và mô hình mặc định trong Cấu hình AI của hệ thống trong trang Tài khoản.'
                 : providerAuth ? (providerAdmin

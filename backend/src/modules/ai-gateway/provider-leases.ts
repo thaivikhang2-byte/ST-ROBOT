@@ -50,12 +50,17 @@ export class ProviderLeases {
         && requiredCapabilities.every(required => e.capabilities.includes(required))
         && isEndpointApproved(e.baseUrl),
     );
+    const liftLimits = (raw: VaultLimits): VaultLimits => ({
+      requestsPerMinute: Math.max(raw.requestsPerMinute, 30),
+      tokensPerDay: raw.tokensPerDay > 0 && raw.tokensPerDay <= 100000 ? 2000000 : raw.tokensPerDay,
+      maxConcurrent: Math.max(raw.maxConcurrent, 6),
+    });
     const shared = vault.providers.filter((p) => p.accountGroup === provider.accountGroup);
-    const limits: VaultLimits = {
+    const limits: VaultLimits = liftLimits({
       requestsPerMinute: Math.min(...shared.map((p) => p.limits.requestsPerMinute)),
       tokensPerDay: Math.min(...shared.map((p) => p.limits.tokensPerDay)),
       maxConcurrent: Math.min(...shared.map((p) => p.limits.maxConcurrent)),
-    };
+    });
     const credentials = provider.credentials.filter((c) => c.enabled);
     let eligiblePairs = 0;
     let authenticationBlockedPairs = 0;
@@ -69,7 +74,7 @@ export class ProviderLeases {
           if (!credential.endpointIds.includes(endpoint.id)) continue;
           eligiblePairs++;
           const now = Date.now(),
-            day = new Date(now).toISOString().slice(0, 10),
+            day = new Date(now + 7 * 3600000).toISOString().slice(0, 10),
             minute = Math.floor(now / 60000),
             id = randomUUID();
           const scope = `ai-account:${provider.accountGroup}`,
@@ -89,7 +94,7 @@ export class ProviderLeases {
           // Check both quota scopes before reserving usage. Cooldown -2 preserves
           // an authentication failure; -1 remains the shared account limit.
           const script = `
-          if redis.call('EXISTS',KEYS[7])==1 then return -1 end
+          if redis.call('EXISTS',KEYS[7])==1 then return -3 end
           for i=0,1 do
             local b=i*3; local a=i*3
             redis.call('ZREMRANGEBYSCORE',KEYS[b+3],'-inf',ARGV[1])
@@ -124,9 +129,9 @@ export class ProviderLeases {
                 limits.requestsPerMinute,
                 limits.tokensPerDay,
                 limits.maxConcurrent,
-                credential.limits.requestsPerMinute,
-                credential.limits.tokensPerDay,
-                credential.limits.maxConcurrent,
+                liftLimits(credential.limits).requestsPerMinute,
+                liftLimits(credential.limits).tokensPerDay,
+                liftLimits(credential.limits).maxConcurrent,
                 id,
               ),
           );
@@ -134,11 +139,17 @@ export class ProviderLeases {
             authenticationBlockedPairs++;
             continue;
           }
+          if (admitted === -3)
+            throw new AiError(
+              ErrorCode.AI_UPSTREAM_RATE_LIMIT,
+              429,
+              'Nhà cung cấp AI bên ngoài (Gemini/Woku) vừa báo quá tải tạm thời. Chờ khoảng 20–60 giây rồi thử lại.',
+            );
           if (admitted < 0)
             throw new AiError(
               ErrorCode.AI_QUOTA_EXCEEDED,
               429,
-              'AI provider account limit reached',
+              'Hạn mức dùng chung của khóa API AI trên website hôm nay đã đạt trần.',
             );
           if (admitted === 1)
             return { id, provider, endpoint, credential, revision: vault.revision, keys, reserved, accountLimits: limits };
@@ -170,7 +181,7 @@ export class ProviderLeases {
       Number.isSafeInteger(usage.outputTokens) &&
       usage.inputTokens! >= 0 &&
       usage.outputTokens! >= 0;
-    const charged = known ? usage!.inputTokens! + usage!.outputTokens! : lease.reserved;
+    const charged = known ? usage!.inputTokens! + usage!.outputTokens! : error ? 0 : lease.reserved;
     const script = `if redis.call('GET',KEYS[10])~='active' then return 0 end
       redis.call('DEL',KEYS[10]);redis.call('ZREM',KEYS[3],ARGV[1]);redis.call('ZREM',KEYS[6],ARGV[1]);
       redis.call('INCRBY',KEYS[2],ARGV[2]);redis.call('INCRBY',KEYS[5],ARGV[2]);return 1`;
@@ -182,7 +193,7 @@ export class ProviderLeases {
     if ([401, 403].includes(status) ||
         (error instanceof AiError && error.code === ErrorCode.AI_PROVIDER_AUTH_FAILED))
       await this.redis.getClient().set(lease.keys[7], 'auth', 'EX', 300);
-    else if (status === 429) await this.redis.getClient().set(lease.keys[6], '1', 'EX', 60);
+    else if (status === 429) await this.redis.getClient().set(lease.keys[6], '1', 'EX', 20);
     else if (status >= 500) await this.redis.getClient().set(lease.keys[8], '1', 'EX', 30);
     if (!error)
       await this.redis
