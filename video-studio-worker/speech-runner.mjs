@@ -20,7 +20,7 @@ try {
   for (const path of [model, tokens, join(dataDir, 'phontab')]) await stat(path);
   const sherpa = require('sherpa-onnx-node');
   const tts = new sherpa.OfflineTts({ model: {
-    vits: { model, tokens, dataDir, noiseScale: 0.667, noiseScaleW: 0.8, lengthScale: 1 },
+    vits: { model, tokens, dataDir, noiseScale: 0.42, noiseScaleW: 0.55, lengthScale: 1.06 },
     numThreads: 1, debug: 0, provider: 'cpu',
   }, maxNumSentences: 1 });
   if (tts.sampleRate !== 22050) throw Error('VIDEO_STUDIO_VOICE_UNAVAILABLE');
@@ -31,7 +31,7 @@ try {
     for (let index = 0; index < request.scenes.length; index++) {
       const text = request.scenes[index];
       if (typeof text !== 'string' || !text.trim() || text.length > 6000) throw Error('VIDEO_STUDIO_NARRATION_INVALID');
-      const audio = tts.generate({ text, sid: 0, speed: 1 });
+      const audio = tts.generate({ text, sid: 0, speed: 0.96 });
       if (audio.sampleRate !== 22050 || !audio.samples?.length) throw Error('VIDEO_STUDIO_VOICE_UNAVAILABLE');
       if (audio.samples.length / audio.sampleRate > 59.5) throw Error('VIDEO_STUDIO_NARRATION_TOO_LONG');
       let peak = 0;

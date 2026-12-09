@@ -37,7 +37,7 @@ export class AiAgentController {
   constructor(private readonly agents: AiAgentService) {}
 
   @Post('chat')
-  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
   @ApiOperation({
     summary:
       'Continue or create an owner-isolated Educational, Personal or Management conversation',
@@ -56,7 +56,7 @@ export class AiAgentController {
   }
 
   @Post('chat/stream')
-  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
   @ApiProduces('text/event-stream')
   @ApiOperation({
     summary:

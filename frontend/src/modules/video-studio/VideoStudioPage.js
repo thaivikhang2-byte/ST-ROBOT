@@ -1,7 +1,7 @@
 import { accountService } from '../../services/AccountService.js';
-import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v7';
-import { TOPICS, resolveVideoRequest, createCatalogPlan, validateVideoPlan, getVideoDuration, getVideoTimeline, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v7';
-import { followVideoJob } from './VideoJobPolling.js?v=studio-v7';
+import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v8';
+import { TOPICS, resolveVideoRequest, createCatalogPlan, validateVideoPlan, getVideoDuration, getVideoTimeline, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v8';
+import { followVideoJob } from './VideoJobPolling.js?v=studio-v8';
 
 const node = (tag, text, className) => {
     const element = document.createElement(tag);
@@ -41,14 +41,13 @@ const randomId = () => {
 };
 const plainText = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 
-/** Smart auto-routing: reuse built-in catalog when the prompt matches a built-in lesson; otherwise use AI automatically. */
-function shouldUseAi(input, aiAvailable) {
-    if (!aiAvailable) return false;
+/** Smart auto-routing: reuse built-in catalog ONLY when prompt is empty or strictly matches a built-in lesson; otherwise always use AI. */
+function needsAiGeneration(input) {
     const desc = (input.description || '').trim();
     if (!desc) return false;
     const p = plainText(desc);
-    const hasCustomHardware = /\b(?:[2-9]|\d{2,}|hai|ba|bon|nhieu)\s*(?:bong\s*)?(?:led|den)\b|den giao thong|\brgb\b|\bdht[\s-]*\d+|\b(?:servo|esp32|esp8266|raspberry|l298n|mpu6050|pir|mq2|mq135|lcd|oled|i2c|buzzer|relay|button|potentiometer|ldr|rfid|bluetooth|wifi|motor|stepper|keypad|joystick|neopixel)\b|cam bien (?:nhiet|do am|khi gas|anh sang|hong ngoai|chuyen dong|mua|do am dat)|\bdong\s+co\b|\bcoi\b|nut nhan|bien tro|ro le|man hinh lcd|xe do line|tranh vat can|ket hop/.test(p);
-    if (hasCustomHardware) return true;
+    const hasCustomHardwareOrTopic = /\b(?:[2-9]|\d{2,}|hai|ba|bon|nhieu)\s*(?:bong\s*)?(?:led|den|banh|dong co|motor|mo to|moto)\b|den giao thong|\brgb\b|\bdht[\s-]*\d+|\b(?:servo|esp32|esp8266|raspberry|l298n|l293d|mpu6050|pir|mq2|mq135|lcd|oled|i2c|buzzer|relay|button|potentiometer|ldr|rfid|bluetooth|wifi|motor|moto|stepper|keypad|joystick|neopixel|robot)\b|mo\s*to|\bbanh\s*xe\b|\b2\s*banh\b|hai\s*banh|\bxe\b|canh tay|thung rac|cua tu dong|nha thong minh|may bom|\bquat\b|\bloa\b|cam bien (?:nhiet|do am|khi gas|anh sang|hong ngoai|chuyen dong|mua|do am dat)|\bdong\s+co\b|\bcoi\b|nut nhan|bien tro|ro le|man hinh|xe do line|do line|tranh vat can|ket hop/.test(p);
+    if (hasCustomHardwareOrTopic) return true;
     const mentionsBuiltIn = /\bhc[\s-]*sr[\s-]*0?4\b|khoang cach|sieu am|ultrasonic|\bmicro\s*:?\s*bit\b|micropython|image\.heart|\b(?:tren|cho|bo|lap|code)\s+micro\b|arduino|\buno\b|\bled\b/.test(p);
     if (!mentionsBuiltIn) return true;
     try {
@@ -96,6 +95,7 @@ export class VideoStudioPage {
         this.renderAccount();
         this.unsubscribe = this.account.subscribe(() => this.renderAccount());
         void this.account.ready().then(() => this.renderAccount()).catch(() => this.renderAccount());
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) { try { window.speechSynthesis.getVoices(); } catch {} }
         window.STROBOT_VIDEO_STUDIO = this;
     }
     message(text, error = false) { const host = this.$('studioGlobalStatus'); if (!host) return; host.textContent = text; host.dataset.kind = error ? 'error' : 'info'; }
@@ -116,6 +116,37 @@ export class VideoStudioPage {
             try { window.speechSynthesis.cancel(); } catch { /* Ignore synthesis cancel error. */ }
         }
     }
+    pickVietnameseVoice() {
+        const voices = window.speechSynthesis?.getVoices ? window.speechSynthesis.getVoices() : [];
+        const viVoices = voices.filter(v => /^vi\b|vietnam/i.test(`${v.lang} ${v.name}`));
+        if (!viVoices.length) return null;
+        const score = v => {
+            const n = `${v.name} ${v.voiceURI}`.toLowerCase();
+            if (/hoaimy.*natural|namminh.*natural|online.*natural/.test(n)) return 100;
+            if (/google.*ti[eế]ng vi[eệ]t|google.*vietnam/.test(n)) return 90;
+            if (/hoaimy|namminh|linh/.test(n)) return 80;
+            if (/natural|neural|online/.test(n)) return 70;
+            return v.localService ? 30 : 50;
+        };
+        return viVoices.sort((a, b) => score(b) - score(a))[0];
+    }
+    cleanSpeechForPreview(text) {
+        return String(text || '')
+            .replace(/\bHC[\s\-]*SR0?4\b/gi, 'cảm biến siêu âm HC SR 04')
+            .replace(/\bL298N\b/gi, 'mạch cầu hát L 2 9 8 N')
+            .replace(/\bDHT\s*(\d+)\b/gi, 'cảm biến D H T $1')
+            .replace(/\bmicro\s*:?\s*bit\b/gi, 'mai crô bít')
+            .replace(/\bGND\b/g, 'chân nối đất')
+            .replace(/\bVCC\b/g, 'chân nguồn')
+            .replace(/\bPWM\b/g, 'xung điều khiển')
+            .replace(/(\d+)\s*Ω/g, '$1 ôm')
+            .replace(/(\d+(?:[.,]\d+)?)\s*V\b/g, '$1 vôn')
+            .replace(/(\d+)\s*ms\b/g, '$1 mi li giây')
+            .replace(/→/g, ' nối tới ')
+            .replace(/·/g, ', ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
     speakScene(sceneIndex) {
         if (!this.voiceEnabled || !this.plan || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
         const scene = this.plan.scenes[sceneIndex];
@@ -123,12 +154,12 @@ export class VideoStudioPage {
         this.spokenScene = sceneIndex;
         try {
             window.speechSynthesis.cancel();
-            const utterance = new SpeechSynthesisUtterance(scene.narration);
-            const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-            const viVoice = voices.find(voice => /^vi\b/i.test(voice.lang));
+            const utterance = new SpeechSynthesisUtterance(this.cleanSpeechForPreview(scene.narration));
+            const viVoice = this.pickVietnameseVoice();
             if (viVoice) utterance.voice = viVoice;
             utterance.lang = viVoice?.lang || 'vi-VN';
-            utterance.rate = 1.0;
+            utterance.rate = 0.96;
+            utterance.pitch = 1.0;
             window.speechSynthesis.speak(utterance);
         } catch { /* Browser speech unavailable. */ }
     }
@@ -264,7 +295,11 @@ export class VideoStudioPage {
     async create() {
         if (this.busy) return;
         const input = this.readInput();
-        const useAi = shouldUseAi(input, this.signedIn() && this.serviceStatus.aiAvailable);
+        const useAi = needsAiGeneration(input);
+        if (useAi && !this.signedIn()) {
+            this.message('Đăng nhập tài khoản để tạo video cho yêu cầu tùy chỉnh này.', true);
+            return;
+        }
         const ticket = this.scope, controller = new AbortController(); this.operation = controller;
         this.markPreviewOutdated('Đang tạo video…');
         try {

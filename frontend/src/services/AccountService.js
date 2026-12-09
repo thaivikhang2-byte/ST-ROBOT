@@ -135,6 +135,14 @@ export class AccountService {
         try {
             this._logoutChannel = logoutChannelFactory?.();
             this._logoutChannel?.addEventListener('message', event => this._receiveLogout(event.data));
+            // Pre-warm backend immediately on page load and keep it awake while tab is active (prevents 30s Render Free cold starts on login/AI).
+            if (this._warmup && typeof globalThis.setInterval === 'function') {
+                setTimeout(() => { void this._ensureConnection().catch(() => {}); }, 200);
+                this._keepAliveTimer = globalThis.setInterval(() => {
+                    if (typeof globalThis.document !== 'undefined' && globalThis.document.hidden) return;
+                    void this._healthAttempt(undefined, 10000).then(() => this._markConnected(Date.now())).catch(() => {});
+                }, 9 * 60 * 1000);
+            }
             this._logoutChannel?.unref?.();
         } catch { /* Disabled cross-tab messaging does not prevent a local sign-out. */ }
     }

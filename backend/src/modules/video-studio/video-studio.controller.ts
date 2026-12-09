@@ -24,7 +24,7 @@ export class VideoStudioController {
   status(@CurrentUser() actor: RequestUser) { return this.studio.status(actor); }
 
   @Post('plans') @HttpCode(200) @Header('Cache-Control', 'private, no-store')
-  @Throttle({default: {limit: 6, ttl: 60000}})
+  @Throttle({default: {limit: 20, ttl: 60000}})
   plan(@CurrentUser() actor: RequestUser, @Body() dto: VideoStudioPlanDto, @Res({passthrough:true}) response: Response) {
     return this.connected(response, signal => this.studio.plan(actor, dto, signal));
   }
@@ -37,7 +37,7 @@ export class VideoStudioController {
   list(@CurrentUser() actor: RequestUser) { return this.studio.list(actor); }
 
   @Post('jobs') @Header('Cache-Control', 'private, no-store')
-  @Throttle({default: {limit: 6, ttl: 60000}})
+  @Throttle({default: {limit: 20, ttl: 60000}})
   create(@CurrentUser() actor: RequestUser, @Body() dto: CreateVideoStudioJobDto, @Res({passthrough:true}) response: Response) {
     return this.connected(response, signal => this.studio.create(actor, dto, signal));
   }

@@ -288,8 +288,8 @@ export class VideoStudioService {
       if (await tx.videoStudioJob.count({ where: { user_id: actor.id, status: { in: activeStates } } }) >= 3)
         throw new ConflictException('Bạn đang có ba video được dựng. Chờ hoàn tất hoặc hủy một video trước khi xuất tiếp.');
       const dayStart = new Date(); dayStart.setUTCHours(0, 0, 0, 0);
-      if (await tx.videoStudioJob.count({ where: { user_id: actor.id, created_at: { gte: dayStart } } }) >= 10)
-        throw new DomainException('Mỗi tài khoản xuất tối đa 10 video mỗi ngày. Kịch bản vẫn có thể xem và chỉnh.', ErrorCode.VALIDATION_ERROR, HttpStatus.TOO_MANY_REQUESTS);
+      if (await tx.videoStudioJob.count({ where: { user_id: actor.id, created_at: { gte: dayStart } } }) >= 50)
+        throw new DomainException('Mỗi tài khoản xuất tối đa 50 video mỗi ngày. Kịch bản vẫn có thể xem và chỉnh.', ErrorCode.VALIDATION_ERROR, HttpStatus.TOO_MANY_REQUESTS);
       const row = await tx.videoStudioJob.create({ data: { user_id: actor.id, request_id: dto.requestId,
         plan_hash: planHash, plan: plan as unknown as Prisma.InputJsonValue, title: plan.title, mode: plan.origin,
         status: 'submitting', progress: 0 } });

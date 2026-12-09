@@ -115,7 +115,7 @@ export async function renderVideo(inputPlan, { directory, signal, onProgress = (
     scenes: requested.scenes.map((scene, index) => ({ ...scene, durationSeconds: sceneDurations[index], narrationSeconds: narrationDurations[index] })) });
   const narrationFile = join(directory, 'narration.wav');
   const filters = sceneDurations.map((duration, index) =>
-    `[${index}:a]aformat=sample_fmts=s16:sample_rates=22050:channel_layouts=mono,highpass=f=70,lowpass=f=10000,alimiter=limit=0.94:level=false,apad,atrim=duration=${duration.toFixed(6)},asetpts=PTS-STARTPTS[a${index}]`).join(';')
+    `[${index}:a]aformat=sample_fmts=s16:sample_rates=44100:channel_layouts=mono,highpass=f=85,lowpass=f=6800,equalizer=f=240:t=q:w=1.2:g=2,equalizer=f=3200:t=q:w=1.5:g=-2.5,acompressor=threshold=-18dB:ratio=2.5:attack=10:release=120,alimiter=limit=0.90:level=false,apad,atrim=duration=${duration.toFixed(6)},asetpts=PTS-STARTPTS[a${index}]`).join(';')
     + ';' + sceneDurations.map((_duration, index) => `[a${index}]`).join('')
     + `concat=n=${sceneDurations.length}:v=0:a=1[aout]`;
   await runTool(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-filter_threads', '1', '-filter_complex_threads', '1', ...speechFiles.flatMap(path => ['-i', path]),
@@ -126,7 +126,7 @@ export async function renderVideo(inputPlan, { directory, signal, onProgress = (
     '-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', `${VIDEO_WIDTH}x${VIDEO_HEIGHT}`,
     '-framerate', String(VIDEO_FPS), '-threads', '1', '-i', 'pipe:0', '-threads', '1', '-i', narrationFile,
     '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '26',
-    '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart',
+    '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart',
     '-t', durationSeconds.toFixed(6), '-shortest', '-threads', '1', '-fs', String(MAX_VIDEO_BYTES), '-y', output],
   { stdio: ['pipe', 'ignore', 'pipe'], env: { PATH: process.env.PATH, LANG: 'C.UTF-8', HOME: '/tmp' } });
   let logs = '', finished = false, timedOut = false;

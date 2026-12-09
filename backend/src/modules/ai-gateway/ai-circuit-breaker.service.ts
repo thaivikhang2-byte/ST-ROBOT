@@ -28,11 +28,11 @@ export class AiCircuitBreakerService {
   ) {}
 
   private threshold(): number {
-    return Number(this.config?.get('AI_CIRCUIT_FAILURE_THRESHOLD', 3) ?? 3);
+    return Number(this.config?.get('AI_CIRCUIT_FAILURE_THRESHOLD', 5) ?? 5);
   }
 
   private openTtlMs(): number {
-    return Number(this.config?.get('AI_CIRCUIT_OPEN_TTL_MS', 30000) ?? 30000);
+    return Number(this.config?.get('AI_CIRCUIT_OPEN_TTL_MS', 12000) ?? 12000);
   }
 
   private updateMetric(providerId: string, state: CircuitState) {

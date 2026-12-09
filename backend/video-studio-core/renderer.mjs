@@ -1,4 +1,4 @@
-import { getTopic, validateVideoPlan, getCaptionCues } from './catalog.mjs?v=studio-v7';
+import { getTopic, validateVideoPlan, getCaptionCues } from './catalog.mjs?v=studio-v8';
 
 const C = { background: '#071523', panel: '#102639', raised: '#18384c', line: '#2a4d61',
     white: '#f1f7fa', muted: '#abc3cf', teal: '#56dfca', blue: '#6fbaff', yellow: '#ffd77e', red: '#ff8292',
@@ -164,42 +164,348 @@ function drawStorySlide(ctx, plan, scene, progress) {
     }
     label(ctx, fitText(ctx, plan.title, 706, 14, '400'), 72, 550, 14, C.muted);
 }
-function drawCustomCircuit(ctx, plan, scene) {
+function plainVisual(value) {
+    return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+}
+function pulseAlong(ctx, points, color, time, speed = 0.65) {
+    if (points.length < 2) return;
+    let total = 0;
+    const segs = [];
+    for (let i = 0; i < points.length - 1; i++) {
+        const dx = points[i + 1][0] - points[i][0], dy = points[i + 1][1] - points[i][1];
+        const len = Math.hypot(dx, dy);
+        segs.push({ a: points[i], b: points[i + 1], len });
+        total += len;
+    }
+    if (total <= 0) return;
+    let d = ((time * speed) % 1) * total;
+    for (const seg of segs) {
+        if (d <= seg.len || seg === segs[segs.length - 1]) {
+            const t = seg.len ? d / seg.len : 0;
+            const px = seg.a[0] + (seg.b[0] - seg.a[0]) * t;
+            const py = seg.a[1] + (seg.b[1] - seg.a[1]) * t;
+            ctx.beginPath(); ctx.arc(px, py, 5.5, 0, Math.PI * 2); ctx.fillStyle = C.white; ctx.fill();
+            ctx.beginPath(); ctx.arc(px, py, 9, 0, Math.PI * 2); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+            return;
+        }
+        d -= seg.len;
+    }
+}
+function drawWheel(ctx, cx, cy, r, angle) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    // Tire tread
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = '#1b2733'; ctx.fill();
+    ctx.strokeStyle = '#607d94'; ctx.lineWidth = 4; ctx.stroke();
+    // Rim
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2); ctx.fillStyle = '#f2c14e'; ctx.fill();
+    // Rotating spokes
+    ctx.rotate(angle);
+    ctx.strokeStyle = '#1b2733'; ctx.lineWidth = 3.5;
+    for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * r * 0.58, Math.sin(a) * r * 0.58); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.18, 0, Math.PI * 2); ctx.fillStyle = '#d9e6ef'; ctx.fill();
+    ctx.restore();
+}
+function drawMotorRobot2WD(ctx, plan, scene, time, text) {
+    const step = scene.wiringStep;
+    const running = step === undefined || step >= 3;
+    const angle = running ? time * 4.2 : 0;
+    const hasUltra = /hc[\s-]*sr|sieu am|tranh vat can|khoang cach/.test(text);
+    const hasLine = /do line|hong ngoai|line/.test(text);
+    label(ctx, 'MÔ HÌNH 2D: MẠCH ĐIỀU KHIỂN 2 ĐỘNG CƠ / XE ROBOT 2 BÁNH', 74, 204, 15, C.teal, '700');
+
+    // 1. Arduino Uno (left)
+    const p = uno(ctx, 76, 240, 200, 215, ['D5', 'D6', 'D9', 'D10', 'GND']);
+    // 2. L298N Motor Driver (center)
+    const lx = 332, ly = 250, lw = 172, lh = 192;
+    box(ctx, lx, ly, lw, lh, '#9b2434', 12, '#f28b97');
+    // Black aluminum heatsink fins on L298N
+    box(ctx, lx + 46, ly + 22, 80, 52, '#141e27', 4, '#5a6e7d');
+    for (let i = 0; i < 5; i++) box(ctx, lx + 54 + i * 14, ly + 26, 6, 44, '#2c3d4d', 2);
+    label(ctx, 'L298N', lx + 52, ly + 98, 20, C.white, '700');
+    label(ctx, 'Mạch cầu H', lx + 44, ly + 118, 13, '#ffd5da');
+    // Screw terminals OUT1-2 (top-right) & OUT3-4 (bottom-right)
+    box(ctx, lx + lw - 24, ly + 26, 24, 40, '#2a6cb0', 4, '#94c7ff');
+    box(ctx, lx + lw - 24, ly + 124, 24, 40, '#2a6cb0', 4, '#94c7ff');
+    label(ctx, 'OUT1-2', lx + lw - 80, ly + 52, 12, C.white, '700');
+    label(ctx, 'OUT3-4', lx + lw - 80, ly + 148, 12, C.white, '700');
+    // Input header IN1..IN4 (left of L298N)
+    const inLabels = ['IN1', 'IN2', 'IN3', 'IN4'];
+    inLabels.forEach((name, i) => {
+        const py = ly + 36 + i * 32;
+        box(ctx, lx, py - 8, 14, 16, '#141e27', 2);
+        label(ctx, name, lx + 18, py + 5, 12, C.white, '700');
+    });
+    // Power block at bottom of L298N
+    box(ctx, lx + 42, ly + lh - 22, 88, 22, '#2a6cb0', 4, '#94c7ff');
+    label(ctx, '12V · GND · 5V', lx + 47, ly + lh - 6, 11, C.white, '700');
+
+    // Wires Arduino -> L298N
+    const ctrlWires = [
+        [p.D5, [306, p.D5[1]], [306, ly + 36], [lx, ly + 36], C.yellow],
+        [p.D6, [298, p.D6[1]], [298, ly + 68], [lx, ly + 68], C.teal],
+        [p.D9, [290, p.D9[1]], [290, ly + 100], [lx, ly + 100], C.orange],
+        [p.D10, [282, p.D10[1]], [282, ly + 132], [lx, ly + 132], C.purple],
+    ];
+    ctrlWires.forEach((w, idx) => {
+        const pts = w.slice(0, 4), col = w[4];
+        const active = step === undefined || step >= 1;
+        wire(ctx, pts, active ? col : '#2c4d63', active ? 3.5 : 2);
+        if (active && running) pulseAlong(ctx, pts, col, time + idx * 0.22, 0.75);
+    });
+    // Shared GND wire
+    const gndPts = [p.GND, [294, p.GND[1]], [294, ly + lh + 20], [lx + 86, ly + lh + 20], [lx + 86, ly + lh]];
+    wire(ctx, gndPts, C.blue, 3.5);
+
+    // 3. Two DC Gear Motors + Animated Wheels (right)
+    const motors = [
+        { y: 244, label: 'Động cơ trái', outY: ly + 46, colA: C.red, colB: C.blue },
+        { y: 368, label: 'Động cơ phải', outY: ly + 144, colA: C.orange, colB: C.teal },
+    ];
+    motors.forEach((m, idx) => {
+        // Yellow gearbox + silver motor cylinder
+        box(ctx, 566, m.y + 12, 64, 42, '#eab308', 6, '#fef08a');
+        box(ctx, 628, m.y + 17, 30, 32, '#9eb4c4', 4, '#d9e6ef');
+        label(ctx, 'DC', 586, m.y + 39, 15, '#10202e', '700');
+        // Axle shaft
+        box(ctx, 658, m.y + 29, 18, 8, '#d9e6ef', 2);
+        // Animated spinning wheel
+        drawWheel(ctx, 712, m.y + 33, 36, idx === 0 ? angle : -angle);
+        label(ctx, m.label, 566, m.y + 4, 14, C.white, '700');
+        // Motor wires from L298N OUT
+        const w1 = [[lx + lw, m.outY - 8], [536, m.outY - 8], [536, m.y + 24], [566, m.y + 24]];
+        const w2 = [[lx + lw, m.outY + 8], [546, m.outY + 8], [546, m.y + 42], [566, m.y + 42]];
+        const active = step === undefined || step >= 2;
+        wire(ctx, w1, active ? m.colA : '#2c4d63', active ? 3.5 : 2);
+        wire(ctx, w2, active ? m.colB : '#2c4d63', active ? 3.5 : 2);
+        if (active && running) pulseAlong(ctx, w1, m.colA, time + idx * 0.4, 0.9);
+    });
+
+    // 4. Battery Pack (7.4V / 9V) bottom-center
+    box(ctx, 356, 480, 146, 44, '#1b384d', 8, '#64c7c6');
+    box(ctx, 364, 488, 22, 28, '#e04f5f', 4);
+    label(ctx, '+', 370, 508, 17, C.white, '700');
+    label(ctx, 'Pin 7.4V–9V', 394, 507, 15, C.white, '700');
+    wire(ctx, [[375, 480], [375, ly + lh]], C.red, 3.5);
+    wire(ctx, [[418, 480], [418, ly + lh]], C.blue, 3.5);
+
+    // Optional sensor badge if obstacle-avoidance or line-follower
+    if (hasUltra) {
+        box(ctx, 566, 476, 178, 48, '#285272', 8, '#8cb9d4');
+        ctx.beginPath(); ctx.arc(598, 500, 14, 0, Math.PI * 2); ctx.fillStyle = '#bfd0d9'; ctx.fill();
+        ctx.beginPath(); ctx.arc(598, 500, 9, 0, Math.PI * 2); ctx.fillStyle = '#172b40'; ctx.fill();
+        ctx.beginPath(); ctx.arc(642, 500, 14, 0, Math.PI * 2); ctx.fillStyle = '#bfd0d9'; ctx.fill();
+        ctx.beginPath(); ctx.arc(642, 500, 9, 0, Math.PI * 2); ctx.fillStyle = '#172b40'; ctx.fill();
+        label(ctx, 'HC-SR04', 666, 505, 14, C.teal, '700');
+    } else if (hasLine) {
+        box(ctx, 566, 476, 178, 48, '#1b2c3d', 8, '#ff8292');
+        for (let i = 0; i < 3; i++) {
+            ctx.beginPath(); ctx.arc(594 + i * 26, 500, 7, 0, Math.PI * 2);
+            ctx.fillStyle = (Math.floor(time * 3) % 3 === i) ? '#ff5c6c' : '#5e2c36'; ctx.fill();
+        }
+        label(ctx, 'Cảm biến IR', 664, 505, 13, C.white, '700');
+    }
+    label(ctx, 'Lưu ý: Nối chung GND giữa Arduino, L298N và nguồn pin · Không cấp nguồn motor qua cổng 5V Arduino', 74, 550, 14, C.muted);
+}
+function drawServoModel(ctx, plan, scene, time) {
+    label(ctx, 'MÔ HÌNH 2D: ĐIỀU KHIỂN ĐỘNG CƠ SERVO (GÓC QUAY 0° – 180°)', 74, 204, 15, C.teal, '700');
+    const p = uno(ctx, 84, 240, 230, 205, ['5V', 'D9', 'GND']);
+    const sx = 478, sy = 252;
+    // Servo body
+    box(ctx, sx, sy + 28, 168, 126, '#1f64a8', 12, '#7ec3ff');
+    box(ctx, sx - 18, sy + 52, 204, 18, '#174f87', 4, '#7ec3ff'); // mounting ears
+    label(ctx, 'SERVO SG90', sx + 30, sy + 114, 18, C.white, '700');
+    // Rotating horn
+    const deg = Math.round(90 + Math.sin(time * 2.1) * 75);
+    const rad = ((deg - 90) * Math.PI) / 180;
+    const gx = sx + 84, gy = sy + 28;
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.fillStyle = '#0e365e'; ctx.fill();
+    ctx.rotate(rad);
+    box(ctx, -10, -76, 20, 84, '#f1f7fa', 10, '#64c7c6');
+    ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 2); ctx.fillStyle = '#174f87'; ctx.fill();
+    ctx.restore();
+    // Angle gauge readout
+    box(ctx, sx + 186, sy + 52, 92, 54, '#0f2739', 10, C.teal);
+    label(ctx, `${deg}°`, sx + 206, sy + 88, 24, C.teal, '700');
+    // 3-wire ribbon
+    const w5v = [p['5V'], [392, p['5V'][1]], [392, sy + 84], [sx, sy + 84]];
+    const wPwm = [p.D9, [372, p.D9[1]], [372, sy + 106], [sx, sy + 106]];
+    const wGnd = [p.GND, [352, p.GND[1]], [352, sy + 128], [sx, sy + 128]];
+    wire(ctx, w5v, C.red, 4);
+    wire(ctx, wPwm, C.orange, 4);
+    wire(ctx, wGnd, C.blue, 4);
+    pulseAlong(ctx, wPwm, C.orange, time, 0.8);
+    label(ctx, 'Đỏ: 5V · Cam/Vàng: Tín hiệu PWM (D9) · Nâu/Đen: GND', 84, 520, 17, C.white, '700');
+    label(ctx, 'Dùng thư viện Servo.h để xoay chính xác góc 0°–180°', 84, 548, 15, C.muted);
+}
+function drawMultiLedModel(ctx, plan, scene, time, text) {
+    const isTraffic = /giao thong|3\s*(?:bong\s*)?led|ba\s*led|rgb/.test(text);
+    const count = isTraffic ? 3 : 2;
+    const pins = count === 3 ? ['D8', 'D9', 'D10', 'GND'] : ['D8', 'D9', 'GND'];
+    label(ctx, isTraffic ? 'MÔ HÌNH 2D: MẠCH ĐÈN GIAO THÔNG / 3 LED' : 'MÔ HÌNH 2D: MẠCH ĐIỀU KHIỂN NHIỀU LED', 74, 204, 15, C.teal, '700');
+    const p = uno(ctx, 84, 232, 226, 215, pins);
+    // Breadboard
+    box(ctx, 412, 224, 344, 244, '#132f45', 14, '#568099');
+    label(ctx, 'BREADBOARD + ĐIỆN TRỞ 220Ω', 432, 250, 13, C.muted, '700');
+    const leds = count === 3
+        ? [{ pin: 'D8', col: '#ff5c6c', name: 'LED Đỏ' }, { pin: 'D9', col: '#ffd75e', name: 'LED Vàng' }, { pin: 'D10', col: '#4ade80', name: 'LED Xanh' }]
+        : [{ pin: 'D8', col: '#ff5c6c', name: 'LED 1 (Đỏ)' }, { pin: 'D9', col: '#4ade80', name: 'LED 2 (Xanh)' }];
+    const activeLed = Math.floor(time * 1.4) % leds.length;
+    leds.forEach((led, idx) => {
+        const y = count === 3 ? 286 + idx * 62 : 306 + idx * 84;
+        const on = idx === activeLed;
+        const start = p[led.pin];
+        wire(ctx, [start, [354 + idx * 14, start[1]], [354 + idx * 14, y], [446, y]], led.col, 3.5);
+        // Zigzag resistor
+        wire(ctx, [[446, y], [456, y - 8], [466, y + 8], [476, y - 8], [486, y + 8], [496, y]], C.yellow, 2.5);
+        wire(ctx, [[496, y], [552, y]], led.col, 3);
+        // LED dome with glow
+        if (on) {
+            ctx.beginPath(); ctx.arc(576, y, 30, 0, Math.PI * 2); ctx.fillStyle = `${led.col}33`; ctx.fill();
+        }
+        ctx.beginPath(); ctx.arc(576, y, 18, 0, Math.PI * 2); ctx.fillStyle = on ? led.col : '#2a3d4d'; ctx.fill();
+        ctx.strokeStyle = on ? C.white : '#6e8799'; ctx.lineWidth = 2.5; ctx.stroke();
+        label(ctx, led.name, 614, y + 6, 15, on ? C.white : C.muted, '700');
+        // Return to GND rail
+        wire(ctx, [[576, y + 18], [576, y + 26], [728, y + 26]], C.blue, 2.5);
+    });
+    wire(ctx, [[728, 312], [728, 456], [344, 456], [344, p.GND[1]], p.GND], C.blue, 3.5);
+    label(ctx, 'Mỗi LED nối nối tiếp 1 điện trở 220Ω để tránh cháy đèn · Chung cực âm về GND', 84, 524, 15, C.muted);
+}
+function drawSensorSmartModel(ctx, plan, scene, time, text) {
+    label(ctx, 'MÔ HÌNH 2D: CẢM BIẾN & THIẾT BỊ HIỂN THỊ / CẢNH BÁO', 74, 204, 15, C.teal, '700');
+    const modules = [];
+    if (/hc[\s-]*sr|sieu am|khoang cach/.test(text)) modules.push('hcsr04');
+    if (/dht|nhiet do|do am/.test(text)) modules.push('dht11');
+    if (/lcd|oled|man hinh|i2c/.test(text)) modules.push('screen');
+    if (/coi|buzzer|loa|canh bao/.test(text)) modules.push('buzzer');
+    if (/relay|ro le|bom|quat/.test(text)) modules.push('relay');
+    if (/led|den/.test(text)) modules.push('led');
+    if (!modules.length) modules.push('dht11', 'screen');
+    const shown = modules.slice(0, 3);
+    const pins = ['5V', ...['D2', 'D8', 'D9'].slice(0, shown.length), 'GND'];
+    const p = uno(ctx, 80, 232, 215, 224, pins);
+    const slotH = Math.floor(264 / shown.length);
+    shown.forEach((mod, idx) => {
+        const mx = 456, my = 224 + idx * slotH, mw = 306, mh = Math.min(112, slotH - 14);
+        const midY = my + Math.floor(mh / 2);
+        const wireCol = WIRE_COLORS[idx % WIRE_COLORS.length];
+        const fromPin = p[pins[idx + 1]] || p.D8;
+        const pts = [fromPin, [368 + idx * 18, fromPin[1]], [368 + idx * 18, midY], [mx, midY]];
+        wire(ctx, pts, wireCol, 3.5);
+        pulseAlong(ctx, pts, wireCol, time + idx * 0.3, 0.75);
+        if (mod === 'hcsr04') {
+            box(ctx, mx, my, mw, mh, '#285272', 12, '#8cb9d4');
+            ctx.beginPath(); ctx.arc(mx + 48, midY, 20, 0, Math.PI * 2); ctx.fillStyle = '#bfd0d9'; ctx.fill();
+            ctx.beginPath(); ctx.arc(mx + 48, midY, 13, 0, Math.PI * 2); ctx.fillStyle = '#172b40'; ctx.fill();
+            ctx.beginPath(); ctx.arc(mx + 106, midY, 20, 0, Math.PI * 2); ctx.fillStyle = '#bfd0d9'; ctx.fill();
+            ctx.beginPath(); ctx.arc(mx + 106, midY, 13, 0, Math.PI * 2); ctx.fillStyle = '#172b40'; ctx.fill();
+            label(ctx, 'HC-SR04', mx + 144, midY - 4, 17, C.white, '700');
+            label(ctx, 'Đo khoảng cách', mx + 144, midY + 18, 13, C.teal);
+        } else if (mod === 'dht11') {
+            box(ctx, mx, my, mw, mh, '#143850', 12, '#6fbaff');
+            box(ctx, mx + 16, my + 14, 58, mh - 28, '#2890d8', 6, '#a9dcff');
+            for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) box(ctx, mx + 24 + c * 15, my + 22 + r * 14, 9, 8, '#0c2c47', 2);
+            label(ctx, 'DHT11 / DHT22', mx + 92, midY - 4, 17, C.white, '700');
+            label(ctx, '28.5°C · 65% RH', mx + 92, midY + 18, 14, C.teal, '700');
+        } else if (mod === 'screen') {
+            box(ctx, mx, my, mw, mh, '#0e1f2e', 12, '#56dfca');
+            box(ctx, mx + 14, my + 12, mw - 28, mh - 24, '#083a36', 6, '#56dfca');
+            label(ctx, 'LCD / OLED I2C', mx + 26, midY - 4, 15, '#56dfca', '700');
+            label(ctx, 'DATA: OK · 28°C', mx + 26, midY + 18, 14, C.white, '700');
+        } else if (mod === 'buzzer') {
+            box(ctx, mx, my, mw, mh, '#1a2e42', 12, '#ffd77e');
+            ctx.beginPath(); ctx.arc(mx + 48, midY, 22, 0, Math.PI * 2); ctx.fillStyle = '#101820'; ctx.fill();
+            ctx.strokeStyle = '#ffd77e'; ctx.lineWidth = 3; ctx.stroke();
+            ctx.beginPath(); ctx.arc(mx + 48, midY, 6, 0, Math.PI * 2); ctx.fillStyle = '#ffd77e'; ctx.fill();
+            label(ctx, 'Còi Buzzer', mx + 88, midY - 4, 17, C.white, '700');
+            label(ctx, (time % 1 < 0.5) ? 'Đang phát cảnh báo ♪' : 'Chờ tín hiệu kích', mx + 88, midY + 18, 13, C.yellow);
+        } else if (mod === 'relay') {
+            box(ctx, mx, my, mw, mh, '#14344d', 12, '#6fbaff');
+            box(ctx, mx + 16, my + 14, 60, mh - 28, '#2374c4', 6, '#a9dcff');
+            label(ctx, '5V', mx + 34, midY + 5, 14, C.white, '700');
+            label(ctx, 'Module Rơ-le', mx + 92, midY - 4, 17, C.white, '700');
+            label(ctx, 'COM · NO · NC', mx + 92, midY + 18, 13, C.muted);
+        } else {
+            const on = time % 1 < 0.5;
+            box(ctx, mx, my, mw, mh, '#183246', 12, '#ff8292');
+            ctx.beginPath(); ctx.arc(mx + 48, midY, 18, 0, Math.PI * 2); ctx.fillStyle = on ? '#ff5c6c' : '#5e323c'; ctx.fill();
+            label(ctx, 'Đèn LED báo hiệu', mx + 86, midY - 4, 17, C.white, '700');
+            label(ctx, 'Qua điện trở 220Ω về GND', mx + 86, midY + 18, 13, C.muted);
+        }
+    });
+    wire(ctx, [p.GND, [346, p.GND[1]], [346, 502], [456, 502]], C.blue, 3);
+    label(ctx, 'Nối chung mass (GND) và kiểm tra đúng chân nguồn 5V/3.3V trước khi cấp điện', 80, 546, 15, C.muted);
+}
+function drawCustomCircuit(ctx, plan, scene, time = 0) {
     const list = Array.isArray(scene.wiring) && scene.wiring.length ? scene.wiring : [];
     const boardName = plan.board || getTopic(plan.topicId).board;
-    label(ctx, 'SƠ ĐỒ KẾT NỐI THEO YÊU CẦU', 76, 206, 15, C.teal, '700');
+    const contextText = plainVisual([plan.title, plan.description, plan.board, scene.title, ...list.map(w => `${w.from} ${w.to}`)].join(' '));
+
+    // Automatically select rich, recognizable 2D technical hardware model based on components
+    if (/l298n|l293d|mo\s*to|moto|motor|dong co|2\s*banh|hai\s*banh|banh\s*xe|xe\s*robot|xe\s*do\s*line|tranh\s*vat\s*can/.test(contextText)) {
+        drawMotorRobot2WD(ctx, plan, scene, time, contextText);
+        return;
+    }
+    if (/servo|canh tay|goc quay|thung rac|cua tu dong/.test(contextText)) {
+        drawServoModel(ctx, plan, scene, time);
+        return;
+    }
+    if (/den giao thong|(?:2|3|hai|ba|nhieu)\s*(?:bong\s*)?led|rgb/.test(contextText) && !/hc[\s-]*sr|dht|lcd|oled|coi|buzzer/.test(contextText)) {
+        drawMultiLedModel(ctx, plan, scene, time, contextText);
+        return;
+    }
+    if (/dht|lcd|oled|coi|buzzer|relay|ro le|hc[\s-]*sr|sieu am/.test(contextText)) {
+        drawSensorSmartModel(ctx, plan, scene, time, contextText);
+        return;
+    }
+
+    label(ctx, 'MÔ HÌNH SƠ ĐỒ KẾT NỐI 2D', 76, 206, 15, C.teal, '700');
     if (!list.length) {
-        box(ctx, 130, 232, 590, 230, '#123144', 18, '#64c7c6');
-        wrap(ctx, boardName, 164, 286, 520, { size: 24, gap: 32, color: C.white, weight: '700', count: 2 });
-        wrap(ctx, scene.title, 164, 352, 520, { size: 18, gap: 26, color: C.muted, count: 3 });
+        uno(ctx, 112, 240, 230, 195, ['5V', 'D8', 'GND']);
+        box(ctx, 412, 240, 344, 195, '#143349', 16, '#64c7c6');
+        wrap(ctx, boardName, 434, 286, 300, { size: 20, gap: 28, color: C.white, weight: '700', count: 2 });
+        wrap(ctx, scene.title, 434, 348, 300, { size: 16, gap: 24, color: C.muted, count: 3 });
+        wire(ctx, [[342, 280], [412, 280]], C.red, 3.5);
+        wire(ctx, [[342, 320], [412, 320]], C.yellow, 3.5);
+        wire(ctx, [[342, 360], [412, 360]], C.blue, 3.5);
         label(ctx, 'Ngắt nguồn trước khi thao tác linh kiện và dây nối', 76, 540, 16, C.muted);
         return;
     }
-    const shown = list.slice(0, 8);
+    const shown = list.slice(0, 7);
     const step = scene.wiringStep;
-    const topY = 224, availH = 286;
+    const topY = 226, availH = 284;
     const rowH = Math.min(44, Math.floor(availH / shown.length));
     const startY = topY + Math.floor((availH - rowH * shown.length) / 2);
-    const leftX = 76, leftW = 220, rightX = 468, rightW = 310;
-    box(ctx, leftX, startY - 12, leftW, rowH * shown.length + 24, '#176b75', 14, '#64c7c6');
+    const leftX = 82, leftW = 216, rightX = 468, rightW = 304;
+    // Realistic controller PCB on left (with USB port & IC silhouette)
+    box(ctx, leftX, startY - 14, leftW, rowH * shown.length + 28, '#176b75', 14, '#64c7c6');
+    box(ctx, leftX - 10, startY + 12, 18, 44, '#a8b8c2', 3);
     label(ctx, fitText(ctx, boardName.split('·')[0].trim() || 'BO ĐIỀU KHIỂN', leftW - 24, 15, '700'), leftX + 12, startY - 22, 15, C.white, '700');
-    box(ctx, rightX, startY - 12, rightW, rowH * shown.length + 24, '#1b3a54', 14, '#8cb9d4');
-    label(ctx, 'LINH KIỆN / CẢM BIẾN', rightX + 12, startY - 22, 15, C.white, '700');
+    box(ctx, rightX, startY - 14, rightW, rowH * shown.length + 28, '#183750', 14, '#8cb9d4');
+    label(ctx, 'LINH KIỆN / MODULE NGOẠI VI', rightX + 12, startY - 22, 15, C.white, '700');
     shown.forEach((entry, index) => {
         const cy = startY + index * rowH + Math.floor(rowH / 2);
         const color = WIRE_COLORS[index % WIRE_COLORS.length];
         const active = step === undefined || index + 1 <= step;
         const current = step !== undefined && index + 1 === step;
-        box(ctx, leftX + 10, cy - 13, leftW - 24, 26, current ? '#0c2c38' : '#0b1f2c', 6, current ? color : undefined);
-        label(ctx, fitText(ctx, entry.from, leftW - 38, 14, '700'), leftX + 18, cy + 5, 14, active ? C.white : C.muted, '700');
-        box(ctx, rightX + 14, cy - 13, rightW - 24, 26, current ? '#0c2c38' : '#0b1f2c', 6, current ? color : undefined);
-        label(ctx, fitText(ctx, entry.to, rightW - 38, 14, '700'), rightX + 22, cy + 5, 14, active ? C.white : C.muted, '700');
-        const fromPt = [leftX + leftW, cy], toPt = [rightX, cy];
+        box(ctx, leftX + 14, cy - 13, leftW - 26, 26, current ? '#0c2c38' : '#0b1f2c', 6, current ? color : undefined);
+        label(ctx, fitText(ctx, entry.from, leftW - 40, 14, '700'), leftX + 22, cy + 5, 14, active ? C.white : C.muted, '700');
+        box(ctx, rightX + 12, cy - 13, rightW - 24, 26, current ? '#0c2c38' : '#0b1f2c', 6, current ? color : undefined);
+        label(ctx, fitText(ctx, entry.to, rightW - 38, 14, '700'), rightX + 20, cy + 5, 14, active ? C.white : C.muted, '700');
+        const midX = leftX + leftW + 46 + (index % 3) * 28;
+        const pts = [[leftX + leftW, cy], [midX, cy], [rightX, cy]];
         if (active) {
-            wire(ctx, [fromPt, toPt], color, current ? 6 : 3.5);
+            wire(ctx, pts, color, current ? 5.5 : 3.5);
+            pulseAlong(ctx, pts, color, time + index * 0.2, 0.65);
         } else {
             ctx.save(); ctx.setLineDash([6, 6]);
-            wire(ctx, [fromPt, toPt], '#2c4d63', 2);
+            wire(ctx, pts, '#2c4d63', 2);
             ctx.restore();
         }
     });
@@ -210,7 +516,7 @@ function drawCustomCircuit(ctx, plan, scene) {
 }
 function diagram(ctx, plan, time, scene) {
     if (plan.custom || (Array.isArray(scene.wiring) && scene.wiring.length)) {
-        drawCustomCircuit(ctx, plan, scene);
+        drawCustomCircuit(ctx, plan, scene, time);
         return;
     }
     if (plan.topicId === 'arduino-led') drawLed(ctx, time, scene.wiringStep);
