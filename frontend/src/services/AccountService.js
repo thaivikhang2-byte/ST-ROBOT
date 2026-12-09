@@ -586,7 +586,7 @@ export class AccountService {
     }
 
     /** Private binary artifacts use the same account/session boundary as JSON. */
-    async requestBlob(path, { signal, timeoutMs = 180000, maxBytes = 64 * 1024 * 1024, expectedType = 'video/mp4', onProgress } = {}) {
+    async requestBlob(path, { method = 'GET', body, signal, timeoutMs = 180000, maxBytes = 64 * 1024 * 1024, expectedType = 'video/mp4', onProgress } = {}) {
         this._checkPath(path);
         if (/%(?:2e|2f|5c)/i.test(path)
             || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 64 * 1024 * 1024
@@ -670,8 +670,9 @@ export class AccountService {
                 const token = this._accessToken;
                 const response = await step(async () => {
                     const received = await this.fetchImpl(endpoint.href, {
-                        method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
-                        headers: { Accept: expectedType, Authorization: `Bearer ${token}` },
+                        method, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
+                        headers: { Accept: expectedType, Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+                        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
                     });
                     if (controller.signal.aborted || !current()) dropBody(received);
                     return received;

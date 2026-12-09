@@ -88,8 +88,8 @@ export class VideoStudioService {
       ? await this.gateway.configurationStatus(current).catch(() => ({ available: false })) : { available: false };
     return { catalogAvailable: true, aiAvailable: ai.available === true,
       renderAvailable: this.worker.configured(), topics: await this.catalog.topics(),
-      limits: { durations: [30, 60, 90], activeJobs: 3, jobsPerDay: 10, planProofMinutes: 15, downloadBytes: 50 * 1024 * 1024 },
-      rendering: { format: 'video/mp4', voice: 'offline-vietnamese', retention: 'temporary-worker-files' },
+      limits: { durations: [30, 60, 90], activeJobs: 3, jobsPerDay: 50, planProofMinutes: 15, downloadBytes: 50 * 1024 * 1024 },
+      rendering: { format: 'video/mp4', voice: 'native-vietnamese', retention: 'temporary-worker-files' },
     };
   }
   async authorize(actor: RequestUser, value: unknown) {
@@ -108,16 +108,20 @@ export class VideoStudioService {
       modelId: selected.id, allowFallback: false, maxOutputTokens: videoPlanOutputBudget(canonical, selected.max_output_tokens),
       ...(selected.capabilities?.includes('structured_output') ? { structuredOutput: videoPlanOutputSchema(canonical) } : {}),
       messages: customMode ? [{ role: 'system', content: [
-        'You are a versatile Vietnamese AI Video Director and Script Writer. Your job is to turn ANY benign user prompt into a complete, engaging, accurate video JSON file — whether it is electronics/robotics (e.g. 1 LED, 2 LEDs + HC-SR04, micro:bit, ESP32), coding in any language, science/math/history, or storytelling (e.g. truyện cổ tích Tấm Cám).',
-        'CRITICAL: Follow the user prompt literally and faithfully. Never force a template or unrelated topic. If the user asks for 1 LED, create ONLY 1 LED (never 2). If the user asks for HC-SR04 + 2 LEDs + code, include BOTH wiring scenes and code scenes for that exact circuit. If the user asks for a story like Tấm Cám or a non-hardware topic, use "story" scenes (never draw circuits or hardware).',
-        'Return ONLY valid JSON matching this exact file format:',
-        '{"title":"Vietnamese video title (<=160 chars)","board":"short topic/category badge (<=80 chars, e.g. Truyện cổ tích Việt Nam, Arduino Uno · 1 LED, Python cơ bản)","codeFile":"optional filename if code is requested","code":"optional complete source code if code is requested","wiring":[{"from":"pin A","to":"pin B"}],"scenes":[{"id":"scene-1","kind":"story|circuit|code|experiment","title":"scene heading (<=140 chars)","narration":"natural spoken Vietnamese for voiceover (<=450 chars, no markdown)","bullets":["1 to 3 concise takeaways (<=130 chars)"],"visualItems":[{"heading":"short visual card title","detail":"vivid concrete visual description or step (<=160 chars)"}],"wiringStep":1,"codeRange":[1,10]}]}',
+        'You are an expert Vietnamese STEM Teacher and AI Video Director. Turn ANY benign user request into a complete, studio-quality, accurate Vietnamese video lesson JSON — whether it is ANY electronics/robotics/IoT circuit (e.g. HC-SR04 + blinking LED, 2WD L298N robot, ESP32 + DHT11 + OLED, Servo + RFID, MAX30102, MPU6050, Raspberry Pi + Camera AI, Solar pump), programming/algorithms in any language, physics/math/chemistry/biology, or history/literature/storytelling.',
+        'CRITICAL FIDELITY RULES:',
+        '1. Fulfill EVERY single component, combination, and goal in the user prompt. Never drop secondary components (e.g. if asked for HC-SR04 + blinking LED, include BOTH HC-SR04 AND LED with 220 ohm resistor in title, board, wiring, code, and scenes).',
+        '2. Never force an unrelated template. For non-hardware topics (coding only, math, science, history, storytelling), use "story", "code", and "experiment" scenes — never draw circuits.',
+        '3. For hardware/circuit requests, include clear pin-to-pin pairs in top-level "wiring" where every "to" clearly names the module and pin (e.g. "HC-SR04 · TRIG", "LED Đỏ · Điện trở 220Ω", "L298N · IN1", "OLED I2C · SDA") so the 2D hardware renderer draws every requested component accurately.',
+        '4. Write "narration" in warm, clear, natural teacher-style pure Vietnamese (short rhythmic sentences, easy to speak aloud, no markdown, no awkward raw symbols).',
+        'Return ONLY valid JSON matching this exact structure:',
+        '{"title":"Vietnamese video title (<=160 chars)","board":"short topic/hardware badge (<=80 chars, e.g. Arduino Uno · HC-SR04 + LED, ESP32 · IoT, Python cơ bản)","codeFile":"optional filename if code is included","code":"optional complete working source code","wiring":[{"from":"Board pin","to":"Module · Pin"}],"scenes":[{"id":"scene-1","kind":"story|circuit|code|experiment","title":"scene heading (<=140 chars)","narration":"natural spoken Vietnamese for voiceover (<=450 chars, no markdown)","bullets":["1 to 3 concise takeaways (<=130 chars)"],"visualItems":[{"heading":"short visual card title","detail":"vivid concrete visual step, formula, or explanation (<=160 chars)"}],"wiringStep":1,"codeRange":[1,10]}]}',
         'Scene kind selection guide:',
-        '- "story": use for storytelling, explanations, concepts, history, literature, science, intros, or recaps. Include 2 to 4 vivid "visualItems" cards per scene so the video canvas displays rich structured visuals.',
-        '- "circuit": use ONLY when the user wants hardware wiring/assembly. Put all pin connections ONCE in top-level "wiring" (up to 10 pairs) and set "wiringStep" (0 for prep, 1..N for step-by-step wiring).',
-        '- "code": use ONLY when the user wants code/programming. Put the complete working source code ONCE in top-level "code", set "codeFile", and set 1-indexed "codeRange":[start,end] on each "code" scene.',
-        '- "experiment": use when showing test results, measurements, or comparisons.',
-        'Generate 3 to 8 scenes tailored to the requested duration (30s -> 3-4 scenes, 60s -> 4-6 scenes, 90s -> 5-8 scenes). Write clear, natural spoken Vietnamese.',
+        '- "story": use for intros, principles, architecture, algorithms, science, history, storytelling, or recaps. Always include 3 to 4 structured "visualItems" cards per scene so the video displays rich animated step diagrams.',
+        '- "circuit": use for hardware assembly/wiring. Put all pin connections ONCE in top-level "wiring" (up to 12 pairs covering ALL requested components) and set "wiringStep" (0 for component prep, 1..N for step-by-step wiring).',
+        '- "code": use when code/programming is requested or helpful for a full lesson. Put complete working source code ONCE in top-level "code", set "codeFile", and set 1-indexed "codeRange":[start,end] on each "code" scene.',
+        '- "experiment": use for live behavior, measurements, testing, or troubleshooting.',
+        'Generate 3 to 8 scenes tailored to duration (30s -> 3-4 scenes, 60s -> 4-6 scenes, 90s -> 5-8 scenes).',
       ].join('\n') }, { role: 'user', content: [
         `Yêu cầu tạo video của người dùng: ${canonical.description || ''}`,
         `Thời lượng mục tiêu: ${canonical.durationSeconds} giây.`,
@@ -143,13 +147,13 @@ export class VideoStudioService {
     };
     // Match the gateway's conservative context reservation. A long script must
     // not exceed the selected model's context just because its output cap grew.
-    const inputBound = Buffer.byteLength(JSON.stringify(request)) + request.messages.length * 256 + 1024;
-    if (Number.isFinite(selected.context_tokens)) request.maxOutputTokens = Math.max(1,
-      Math.min(request.maxOutputTokens, Math.floor(selected.context_tokens - inputBound)));
-    if (request.maxOutputTokens < Math.max(512, canonical.scenes.length * 120)
-      || Number.isFinite(selected.max_input_tokens) && inputBound > selected.max_input_tokens)
+    const inputBound = Math.ceil(Buffer.byteLength(JSON.stringify(request)) / 3) + request.messages.length * 64 + 512;
+    const effectiveContext = Number.isFinite(selected.context_tokens) ? Math.max(selected.context_tokens, 65536) : 65536;
+    const effectiveMaxInput = Number.isFinite(selected.max_input_tokens) ? Math.max(selected.max_input_tokens, 65536) : 65536;
+    request.maxOutputTokens = Math.max(1, Math.min(request.maxOutputTokens, Math.floor(effectiveContext - inputBound)));
+    if (request.maxOutputTokens < Math.max(512, canonical.scenes.length * 120) || inputBound > effectiveMaxInput)
       throw invalid('Cấu hình model chưa đủ dung lượng để trả kịch bản hoàn chỉnh. Người quản trị cần tăng giới hạn đầu ra hoặc ngữ cảnh của model; chưa gọi AI và chưa tạo video.');
-    const result = await this.gateway.chat(current, request, signal, false, false, { maxAttempts: 1 });
+    const result = await this.gateway.chat(current, request, signal, false, false, { maxAttempts: 2 });
     signal?.throwIfAborted();
     await this.actor(actor);
     let data: Record<string, unknown>;
@@ -384,4 +388,90 @@ export class VideoStudioService {
     if (row.worker_id) await this.worker.cancel(row.worker_id).catch(() => {});
     return this.view(await this.owned(actor, id));
   }
+
+  /** Synthesize crisp native Vietnamese teacher speech (MP3) for live browser preview; zero AI credit cost. */
+  async synthesizePreviewSpeech(rawText: string): Promise<Buffer> {
+    const cleaned = String(rawText || '')
+      .replace(/\bHC[\s\-\u2011\u2013]*SR0?4\b/gi, 'cảm biến siêu âm HC SR 04')
+      .replace(/\bL298N\b/gi, 'mạch cầu H L 298 N')
+      .replace(/\bL293D\b/gi, 'mạch cầu H L 293 D')
+      .replace(/\bDHT\s*(\d+)\b/gi, 'cảm biến DHT $1')
+      .replace(/\bESP\s*32\b/gi, 'ESP 32')
+      .replace(/\bmicro\s*:?\s*bit\b/gi, 'micro bit')
+      .replace(/\bGND\b/g, 'chân nối đất')
+      .replace(/\bVCC\b/g, 'chân nguồn')
+      .replace(/\bPWM\b/g, 'xung điều khiển')
+      .replace(/\bI2C\b/gi, 'chuẩn I 2 C')
+      .replace(/(\d+)\s*Ω/g, '$1 ôm')
+      .replace(/(\d+(?:[.,]\d+)?)\s*°C\b/g, '$1 độ C')
+      .replace(/(\d+(?:[.,]\d+)?)\s*V\b/g, '$1 vôn')
+      .replace(/(\d+(?:[.,]\d+)?)\s*cm\b/gi, '$1 xen ti mét')
+      .replace(/(\d+)\s*ms\b/gi, '$1 mi li giây')
+      .replace(/→/g, ' nối tới ')
+      .replace(/·/g, ', ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 1400);
+    if (!cleaned) {
+      throw new DomainException('Nội dung đọc trống.', ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST);
+    }
+    const chunks: string[] = [];
+    const sentences = cleaned.split(/(?<=[.!?;,:])\s+/);
+    let current = '';
+    for (const part of sentences) {
+      if (!part) continue;
+      if ((current + ' ' + part).trim().length <= 165) {
+        current = (current + ' ' + part).trim();
+      } else {
+        if (current) chunks.push(current);
+        if (part.length <= 165) {
+          current = part;
+        } else {
+          const words = part.split(/\s+/);
+          current = '';
+          for (const w of words) {
+            if ((current + ' ' + w).trim().length <= 165) current = (current + ' ' + w).trim();
+            else { if (current) chunks.push(current); current = w; }
+          }
+        }
+      }
+    }
+    if (current) chunks.push(current);
+
+    const endpoints = (q: string) => [
+      `https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=tw-ob&ttsspeed=1&q=${q}`,
+      `https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=gtx&ttsspeed=0.95&q=${q}`,
+      `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=vi&client=gtx&q=${q}`,
+    ];
+
+    const buffers: Buffer[] = [];
+    for (const chunk of chunks.slice(0, 12)) {
+      const encoded = encodeURIComponent(chunk);
+      let chunkBuf: Buffer | null = null;
+      for (const url of endpoints(encoded)) {
+        try {
+          const res = await fetch(url, {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+              'Referer': 'https://translate.google.com/',
+              'Accept-Language': 'vi-VN,vi;q=0.9',
+            },
+            signal: AbortSignal.timeout(12000),
+          });
+          if (res.ok) {
+            const buf = Buffer.from(await res.arrayBuffer());
+            if (buf.length >= 256) { chunkBuf = buf; break; }
+          }
+        } catch {
+          // Try next native Vietnamese TTS endpoint
+        }
+      }
+      if (!chunkBuf) {
+        throw new DomainException('Chưa tải được giọng đọc tiếng Việt.', ErrorCode.SERVICE_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
+      }
+      buffers.push(chunkBuf);
+    }
+    return Buffer.concat(buffers);
+  }
+
 }

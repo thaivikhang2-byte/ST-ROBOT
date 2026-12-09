@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Res } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { CurrentUser, Permissions, RequestUser } from '../../shared/sdk';
@@ -66,4 +66,16 @@ export class VideoStudioController {
   }
   @Delete('jobs/:id') @Header('Cache-Control', 'private, no-store')
   cancel(@CurrentUser() actor: RequestUser, @Param('id', ParseUUIDPipe) id: string) { return this.studio.cancel(actor, id); }
+
+  @Post('tts')
+  @Throttle({default: {limit: 90, ttl: 60000}})
+  @ApiOperation({summary: 'Synthesize native Vietnamese MP3 speech for live Video Studio preview'})
+  async tts(@Body() body: { text?: string }, @Res() response: Response) {
+    const audio = await this.studio.synthesizePreviewSpeech(body?.text ?? '');
+    response.setHeader('Content-Type', 'audio/mpeg');
+    response.setHeader('Content-Length', String(audio.length));
+    response.setHeader('Cache-Control', 'private, max-age=3600');
+    response.send(audio);
+  }
+
 }

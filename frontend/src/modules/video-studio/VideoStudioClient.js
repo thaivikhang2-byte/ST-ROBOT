@@ -116,4 +116,10 @@ export class VideoStudioClient {
         if (!(blob instanceof Blob) || !blob.size) throw studioError('STUDIO_RESPONSE_INVALID', 'Tệp video chưa đầy đủ.');
         return blob;
     }
+    async tts(text, signal) {
+        if (typeof this.account.requestBlob !== 'function') return null;
+        return this.account.requestBlob(API + '/tts', {
+            method: 'POST', body: { text }, signal, timeoutMs: 20000, maxBytes: 4 * 1024 * 1024, expectedType: 'audio/mpeg',
+        });
+    }
 }

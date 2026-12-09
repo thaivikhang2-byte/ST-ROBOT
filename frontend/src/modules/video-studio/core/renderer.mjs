@@ -1,4 +1,4 @@
-import { getTopic, validateVideoPlan, getCaptionCues } from './catalog.mjs?v=studio-v8';
+import { getTopic, validateVideoPlan, getCaptionCues } from './catalog.mjs?v=studio-v10';
 
 const C = { background: '#071523', panel: '#102639', raised: '#18384c', line: '#2a4d61',
     white: '#f1f7fa', muted: '#abc3cf', teal: '#56dfca', blue: '#6fbaff', yellow: '#ffd77e', red: '#ff8292',
@@ -63,6 +63,42 @@ function uno(ctx, x, y, width = 260, height = 195, pins = ['D8', 'GND']) {
         const py = y + 40 + index * 40;
         box(ctx, x + width - 17, py - 9, 17, 18, '#06101b', 2);
         label(ctx, pin, x + width - 65, py + 6, 16, C.white, '700');
+        anchors[pin] = [x + width, py];
+    });
+    return anchors;
+}
+function controllerBoard(ctx, x, y, width, height, pins, boardType = 'uno') {
+    if (boardType === 'esp32') {
+        box(ctx, x, y, width, height, '#1b2633', 14, '#56dfca');
+        box(ctx, x - 10, y + height / 2 - 22, 24, 44, '#a8b8c2', 3); // USB-C
+        // Golden WiFi PCB antenna meander
+        wire(ctx, [[x + 22, y + 20], [x + 48, y + 20], [x + 48, y + 32], [x + 30, y + 32], [x + 30, y + 44], [x + 56, y + 44]], '#eab308', 2.5);
+        box(ctx, x + 28, y + 66, 86, 72, '#9fb0bd', 6, '#dce8f0');
+        label(ctx, 'ESP32', x + 40, y + 104, 18, '#0b1923', '700');
+        label(ctx, 'WiFi · BLE', x + 36, y + 124, 11, '#1d3647', '700');
+    } else if (boardType === 'rpi') {
+        box(ctx, x, y, width, height, '#1b6b45', 14, '#6ee7b7');
+        box(ctx, x - 10, y + 28, 28, 38, '#b8c7d1', 3);
+        box(ctx, x - 10, y + 82, 28, 38, '#b8c7d1', 3);
+        box(ctx, x + 38, y + 58, 72, 72, '#9eb0bd', 6, '#dce8f0');
+        label(ctx, 'RPi', x + 56, y + 101, 20, '#0b1923', '700');
+        label(ctx, 'Raspberry Pi', x + 24, y + 162, 14, '#d1fae5', '700');
+    } else if (boardType === 'microbit') {
+        box(ctx, x, y, width, height, '#1b2d42', 18, '#7dd3fc');
+        for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+            const lit = (r === 1 && (c === 1 || c === 3)) || (r === 2 && c >= 1 && c <= 3) || (r === 3 && c === 2);
+            box(ctx, x + 24 + c * 16, y + 56 + r * 16, 10, 10, lit ? '#ff6b7a' : '#2d4961', 2);
+        }
+        label(ctx, 'micro:bit', x + 24, y + 36, 17, C.white, '700');
+    } else {
+        return uno(ctx, x, y, width, height, pins);
+    }
+    const anchors = {};
+    const stepY = Math.max(28, Math.floor((height - 56) / Math.max(1, pins.length - 1)));
+    pins.forEach((pin, index) => {
+        const py = y + 34 + index * stepY;
+        box(ctx, x + width - 17, py - 9, 17, 18, '#06101b', 2);
+        label(ctx, pin, x + width - 66, py + 5, 14, C.white, '700');
         anchors[pin] = [x + width, py];
     });
     return anchors;
@@ -156,10 +192,14 @@ function drawStorySlide(ctx, plan, scene, progress) {
             const active = index === activeIndex;
             const accent = WIRE_COLORS[index % WIRE_COLORS.length];
             box(ctx, cx, cy, cardW, cardH, active ? '#153449' : '#0d2031', 14, active ? accent : C.line);
-            box(ctx, cx + 14, cy + 16, 28, 28, '#1f4558', 8);
-            label(ctx, String(index + 1), cx + 23, cy + 36, 15, accent, '700');
-            label(ctx, fitText(ctx, item.heading, cardW - 68, 17, '700'), cx + 52, cy + 36, 17, C.white, '700');
+            box(ctx, cx + 14, cy + 16, 28, 28, active ? accent : '#1f4558', 8);
+            label(ctx, String(index + 1), cx + 23, cy + 36, 15, active ? C.background : accent, '700');
+            label(ctx, fitText(ctx, item.heading, cardW - 68, 17, '700'), cx + 52, cy + 36, 17, active ? accent : C.white, '700');
             wrap(ctx, item.detail, cx + 18, cy + 68, cardW - 34, { size: 15, gap: 22, color: C.muted, count: 3 });
+            // Flow arrow between sequential cards
+            if (col === 0 && index + 1 < shown.length) {
+                label(ctx, '→', cx + cardW + 2, cy + 82, 18, active ? accent : '#3d647a', '700');
+            }
         });
     }
     label(ctx, fitText(ctx, plan.title, 706, 14, '400'), 72, 550, 14, C.muted);
@@ -377,142 +417,258 @@ function drawMultiLedModel(ctx, plan, scene, time, text) {
     wire(ctx, [[728, 312], [728, 456], [344, 456], [344, p.GND[1]], p.GND], C.blue, 3.5);
     label(ctx, 'Mỗi LED nối nối tiếp 1 điện trở 220Ω để tránh cháy đèn · Chung cực âm về GND', 84, 524, 15, C.muted);
 }
-function drawSensorSmartModel(ctx, plan, scene, time, text) {
-    label(ctx, 'MÔ HÌNH 2D: CẢM BIẾN & THIẾT BỊ HIỂN THỊ / CẢNH BÁO', 74, 204, 15, C.teal, '700');
+function extractCustomWiringModules(list, alreadyDetectedText) {
+    const seen = new Set();
+    const custom = [];
+    for (const entry of list) {
+        const raw = String(entry.to || '').trim();
+        if (!raw) continue;
+        const name = raw.split(/[·:–\-(]/)[0].trim();
+        const p = plainVisual(name);
+        if (!name || name.length < 2 || /^(vcc|gnd|5v|3v3|3\.3v|trig|echo|sda|scl|in\d|out\d|d\d+|a\d+|gpio\d+|chan|dien tro|day)/.test(p)) continue;
+        if (seen.has(p)) continue;
+        seen.add(p);
+        // Only add as custom module card if not already covered by a built-in specialized icon
+        if (!/hc[\s-]*sr|sieu am|dht|soil|do am dat|pir|servo|quat|bom|fan|pump|lcd|oled|coi|buzzer|relay|ro le|nut nhan|button|bien tro|bluetooth|wifi|rfid|lora|camera|keypad|joystick|solar|mat troi|mpu6050|max30102|nhip tim|\bled\b|den/.test(p)) {
+            const relatedPins = list.filter(w => plainVisual(w.to).includes(p)).map(w => `${w.from}→${w.to.split(/[·:]/).pop().trim()}`).slice(0, 2).join(' · ');
+            custom.push({ type: 'custom', name: name.slice(0, 26), sub: relatedPins || `${entry.from} → ${raw}`.slice(0, 34) });
+        }
+    }
+    return custom;
+}
+function drawSensorSmartModel(ctx, plan, scene, time, text, wiringList = []) {
     const modules = [];
-    if (/hc[\s-]*sr|sieu am|khoang cach/.test(text)) modules.push('hcsr04');
-    if (/dht|nhiet do|do am/.test(text)) modules.push('dht11');
-    if (/lcd|oled|man hinh|i2c/.test(text)) modules.push('screen');
-    if (/coi|buzzer|loa|canh bao/.test(text)) modules.push('buzzer');
-    if (/relay|ro le|bom|quat/.test(text)) modules.push('relay');
-    if (/led|den/.test(text)) modules.push('led');
-    if (!modules.length) modules.push('dht11', 'screen');
-    const shown = modules.slice(0, 3);
-    const pins = ['5V', ...['D2', 'D8', 'D9'].slice(0, shown.length), 'GND'];
-    const p = uno(ctx, 80, 232, 215, 224, pins);
-    const slotH = Math.floor(264 / shown.length);
-    shown.forEach((mod, idx) => {
-        const mx = 456, my = 224 + idx * slotH, mw = 306, mh = Math.min(112, slotH - 14);
+    if (/hc[\s-]*sr|sieu am|khoang cach/.test(text)) modules.push({ type: 'hcsr04' });
+    if (/camera|thi giac|nhan dien|opencv|yolo|khuon mat|bien bao/.test(text)) modules.push({ type: 'camera' });
+    if (/do line|mat hong ngoai|tcrt5000|ir array|5 mat/.test(text)) modules.push({ type: 'ir_line' });
+    if (/dht|nhiet do|do am(?! dat)|ds18b20/.test(text)) modules.push({ type: 'dht11' });
+    if (/do am dat|tuoi cay|soil/.test(text)) modules.push({ type: 'soil' });
+    if (/nang luong mat troi|pin mat troi|solar/.test(text)) modules.push({ type: 'solar' });
+    if (/mpu6050|gia toc|con quay|imu|can bang/.test(text)) modules.push({ type: 'imu' });
+    if (/max30102|nhip tim|spo2|y te|suc khoe/.test(text)) modules.push({ type: 'health' });
+    if (/pir|chuyen dong|hong ngoai|chong trom/.test(text)) modules.push({ type: 'pir' });
+    if (/mq[\s-]*\d+|khi gas|khoi|anh sang|ldr|quang tro|cam bien mua/.test(text)) modules.push({ type: 'analog-sensor' });
+    if (/keypad|ban phim|mat khau/.test(text)) modules.push({ type: 'keypad' });
+    if (/joystick|can gat/.test(text)) modules.push({ type: 'joystick' });
+    if (/servo|canh tay|goc quay|cua tu dong|thung rac|khoa cua/.test(text)) modules.push({ type: 'servo' });
+    if (/quat|bom|fan|pump/.test(text)) modules.push({ type: 'fan' });
+    if (/lcd|oled|man hinh|i2c/.test(text)) modules.push({ type: 'screen' });
+    if (/coi|buzzer|loa|canh bao/.test(text)) modules.push({ type: 'buzzer' });
+    if (/relay|ro le/.test(text)) modules.push({ type: 'relay' });
+    if (/nut nhan|button|bien tro|potentiometer/.test(text)) modules.push({ type: 'input' });
+    if (/bluetooth|wifi|rfid|lora|gps|khong day|iot/.test(text)) modules.push({ type: 'wireless' });
+    if (/\bled\b|den/.test(text)) modules.push({ type: 'led' });
+    for (const customMod of extractCustomWiringModules(wiringList, text)) {
+        modules.push(customMod);
+    }
+    if (!modules.length) modules.push({ type: 'dht11' }, { type: 'screen' });
+    const shown = modules.slice(0, 4);
+    const boardType = /raspberry|\brpi\b/.test(text) ? 'rpi' : /esp\s*32|esp\s*8266/.test(text) ? 'esp32' : /micro\s*:?\s*bit/.test(text) ? 'microbit' : 'uno';
+    const boardLabel = boardType === 'rpi' ? 'Raspberry Pi' : boardType === 'esp32' ? 'ESP32' : boardType === 'microbit' ? 'micro:bit' : 'Arduino Uno';
+    label(ctx, fitText(ctx, `MÔ HÌNH 2D TỔNG HỢP: ${boardLabel.toUpperCase()} + ${shown.length} LINH KIỆN`, 700, 15, '700'), 74, 204, 15, C.teal, '700');
+
+    const signalPins = boardType === 'esp32' ? ['GPIO4', 'GPIO18', 'GPIO19', 'GPIO21'] : boardType === 'rpi' ? ['GPIO17', 'GPIO27', 'GPIO22', 'SDA'] : ['D2', 'D8', 'D9', 'D10'];
+    const pins = ['5V', ...signalPins.slice(0, shown.length), 'GND'];
+    const p = controllerBoard(ctx, 78, 224, 210, 268, pins, boardType);
+    const slotH = Math.floor(286 / shown.length);
+    shown.forEach((modObj, idx) => {
+        const mod = modObj.type;
+        const mx = 446, my = 220 + idx * slotH, mw = 320, mh = Math.min(118, slotH - 12);
         const midY = my + Math.floor(mh / 2);
         const wireCol = WIRE_COLORS[idx % WIRE_COLORS.length];
-        const fromPin = p[pins[idx + 1]] || p.D8;
-        const pts = [fromPin, [368 + idx * 18, fromPin[1]], [368 + idx * 18, midY], [mx, midY]];
+        const fromPin = p[pins[idx + 1]] || p[pins[1]];
+        const bendX = 336 + idx * 18;
+        const pts = [fromPin, [bendX, fromPin[1]], [bendX, midY], [mx, midY]];
         wire(ctx, pts, wireCol, 3.5);
-        pulseAlong(ctx, pts, wireCol, time + idx * 0.3, 0.75);
+        pulseAlong(ctx, pts, wireCol, time + idx * 0.25, 0.8);
+
         if (mod === 'hcsr04') {
             box(ctx, mx, my, mw, mh, '#285272', 12, '#8cb9d4');
-            ctx.beginPath(); ctx.arc(mx + 48, midY, 20, 0, Math.PI * 2); ctx.fillStyle = '#bfd0d9'; ctx.fill();
-            ctx.beginPath(); ctx.arc(mx + 48, midY, 13, 0, Math.PI * 2); ctx.fillStyle = '#172b40'; ctx.fill();
-            ctx.beginPath(); ctx.arc(mx + 106, midY, 20, 0, Math.PI * 2); ctx.fillStyle = '#bfd0d9'; ctx.fill();
-            ctx.beginPath(); ctx.arc(mx + 106, midY, 13, 0, Math.PI * 2); ctx.fillStyle = '#172b40'; ctx.fill();
-            label(ctx, 'HC-SR04', mx + 144, midY - 4, 17, C.white, '700');
-            label(ctx, 'Đo khoảng cách', mx + 144, midY + 18, 13, C.teal);
+            for (const cx of [mx + 42, mx + 94]) {
+                ctx.beginPath(); ctx.arc(cx, midY, 19, 0, Math.PI * 2); ctx.fillStyle = '#bfd0d9'; ctx.fill();
+                ctx.beginPath(); ctx.arc(cx, midY, 12, 0, Math.PI * 2); ctx.fillStyle = '#172b40'; ctx.fill();
+            }
+            const wave = (time % 1.5) / 1.5;
+            ctx.beginPath(); ctx.arc(mx + 68, midY - 6, 14 + wave * 24, -2.2, -0.9);
+            ctx.strokeStyle = `rgba(86,223,202,${0.8 - wave * 0.7})`; ctx.lineWidth = 2.5; ctx.stroke();
+            label(ctx, 'HC-SR04', mx + 128, midY - 4, 16, C.white, '700');
+            label(ctx, 'VCC·TRIG·ECHO·GND', mx + 128, midY + 16, 12, C.teal, '700');
+        } else if (mod === 'led') {
+            const on = time % 1 < 0.55;
+            const multi = /(?:[2-9]|hai|ba|nhieu)\s*(?:bong\s*)?led|giao thong|\brgb\b/.test(text);
+            box(ctx, mx, my, mw, mh, '#183246', 12, '#ff8292');
+            wire(ctx, [[mx + 14, midY], [mx + 22, midY - 7], [mx + 30, midY + 7], [mx + 38, midY - 7], [mx + 46, midY]], C.yellow, 2.5);
+            const colors = multi ? ['#ff5c6c', '#4ade80'] : ['#ff5c6c'];
+            colors.forEach((col, li) => {
+                const lx = mx + 72 + li * 36;
+                const lit = multi ? (Math.floor(time * 2) % 2 === li) : on;
+                if (lit) { ctx.beginPath(); ctx.arc(lx, midY, 24, 0, Math.PI * 2); ctx.fillStyle = `${col}38`; ctx.fill(); }
+                ctx.beginPath(); ctx.arc(lx, midY, 14, 0, Math.PI * 2); ctx.fillStyle = lit ? col : '#4a2b36'; ctx.fill();
+                ctx.strokeStyle = lit ? C.white : '#9aaab5'; ctx.lineWidth = 2; ctx.stroke();
+            });
+            label(ctx, multi ? 'Cụm đèn LED nháy' : 'Đèn LED nháy (220Ω)', mx + (multi ? 134 : 104), midY - 4, 15, C.white, '700');
+            label(ctx, on ? 'Trạng thái: ĐANG SÁNG' : 'Trạng thái: TẮT NHỊP', mx + (multi ? 134 : 104), midY + 16, 12, on ? C.yellow : C.muted, '700');
+        } else if (mod === 'servo') {
+            box(ctx, mx, my, mw, mh, '#153a5e', 12, '#7ec3ff');
+            box(ctx, mx + 18, midY - 18, 56, 36, '#1f64a8', 6, '#7ec3ff');
+            const deg = Math.round(90 + Math.sin(time * 2.4) * 70);
+            ctx.save(); ctx.translate(mx + 60, midY); ctx.rotate(((deg - 90) * Math.PI) / 180);
+            box(ctx, -5, -28, 10, 32, C.white, 5); ctx.restore();
+            label(ctx, `Servo SG90 (${deg}°)`, mx + 96, midY - 4, 16, C.white, '700');
+            label(ctx, '5V · PWM · GND', mx + 96, midY + 16, 12, C.teal);
+        } else if (mod === 'fan') {
+            box(ctx, mx, my, mw, mh, '#153549', 12, '#56dfca');
+            ctx.save(); ctx.translate(mx + 46, midY); ctx.rotate(time * 6);
+            for (let b = 0; b < 4; b++) { ctx.rotate(Math.PI / 2); box(ctx, -4, -22, 8, 20, '#56dfca', 4); }
+            ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fillStyle = C.white; ctx.fill(); ctx.restore();
+            label(ctx, 'Quạt / Máy bơm mini', mx + 86, midY - 4, 16, C.white, '700');
+            label(ctx, 'Điều khiển qua Rơ-le / Transistor', mx + 86, midY + 16, 12, C.teal);
         } else if (mod === 'dht11') {
             box(ctx, mx, my, mw, mh, '#143850', 12, '#6fbaff');
-            box(ctx, mx + 16, my + 14, 58, mh - 28, '#2890d8', 6, '#a9dcff');
-            for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) box(ctx, mx + 24 + c * 15, my + 22 + r * 14, 9, 8, '#0c2c47', 2);
-            label(ctx, 'DHT11 / DHT22', mx + 92, midY - 4, 17, C.white, '700');
-            label(ctx, '28.5°C · 65% RH', mx + 92, midY + 18, 14, C.teal, '700');
+            box(ctx, mx + 16, midY - 22, 48, 44, '#2890d8', 6, '#a9dcff');
+            for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) box(ctx, mx + 22 + c * 13, midY - 16 + r * 12, 8, 7, '#0c2c47', 2);
+            label(ctx, 'Cảm biến nhiệt · ẩm', mx + 80, midY - 4, 16, C.white, '700');
+            label(ctx, '28.5°C · Độ ẩm 65%', mx + 80, midY + 16, 13, C.teal, '700');
         } else if (mod === 'screen') {
             box(ctx, mx, my, mw, mh, '#0e1f2e', 12, '#56dfca');
-            box(ctx, mx + 14, my + 12, mw - 28, mh - 24, '#083a36', 6, '#56dfca');
-            label(ctx, 'LCD / OLED I2C', mx + 26, midY - 4, 15, '#56dfca', '700');
-            label(ctx, 'DATA: OK · 28°C', mx + 26, midY + 18, 14, C.white, '700');
+            box(ctx, mx + 14, midY - 22, 92, 44, '#083a36', 6, '#56dfca');
+            label(ctx, 'DATA', mx + 30, midY + 6, 15, '#56dfca', '700');
+            label(ctx, 'Màn hình LCD / OLED', mx + 118, midY - 4, 15, C.white, '700');
+            label(ctx, 'Giao tiếp I2C (SDA · SCL)', mx + 118, midY + 16, 12, C.muted);
         } else if (mod === 'buzzer') {
             box(ctx, mx, my, mw, mh, '#1a2e42', 12, '#ffd77e');
-            ctx.beginPath(); ctx.arc(mx + 48, midY, 22, 0, Math.PI * 2); ctx.fillStyle = '#101820'; ctx.fill();
+            ctx.beginPath(); ctx.arc(mx + 44, midY, 20, 0, Math.PI * 2); ctx.fillStyle = '#101820'; ctx.fill();
             ctx.strokeStyle = '#ffd77e'; ctx.lineWidth = 3; ctx.stroke();
-            ctx.beginPath(); ctx.arc(mx + 48, midY, 6, 0, Math.PI * 2); ctx.fillStyle = '#ffd77e'; ctx.fill();
-            label(ctx, 'Còi Buzzer', mx + 88, midY - 4, 17, C.white, '700');
-            label(ctx, (time % 1 < 0.5) ? 'Đang phát cảnh báo ♪' : 'Chờ tín hiệu kích', mx + 88, midY + 18, 13, C.yellow);
+            ctx.beginPath(); ctx.arc(mx + 44, midY, 5, 0, Math.PI * 2); ctx.fillStyle = '#ffd77e'; ctx.fill();
+            label(ctx, 'Còi Buzzer cảnh báo', mx + 80, midY - 4, 16, C.white, '700');
+            label(ctx, (time % 1 < 0.5) ? 'Đang phát âm thanh ♪' : 'Chờ tín hiệu kích', mx + 80, midY + 16, 12, C.yellow);
         } else if (mod === 'relay') {
             box(ctx, mx, my, mw, mh, '#14344d', 12, '#6fbaff');
-            box(ctx, mx + 16, my + 14, 60, mh - 28, '#2374c4', 6, '#a9dcff');
-            label(ctx, '5V', mx + 34, midY + 5, 14, C.white, '700');
-            label(ctx, 'Module Rơ-le', mx + 92, midY - 4, 17, C.white, '700');
-            label(ctx, 'COM · NO · NC', mx + 92, midY + 18, 13, C.muted);
+            box(ctx, mx + 16, midY - 20, 52, 40, '#2374c4', 6, '#a9dcff');
+            label(ctx, '5V', mx + 30, midY + 5, 13, C.white, '700');
+            label(ctx, 'Module Rơ-le đóng ngắt', mx + 82, midY - 4, 16, C.white, '700');
+            label(ctx, 'Cổng COM · NO · NC', mx + 82, midY + 16, 12, C.muted);
+        } else if (mod === 'pir') {
+            box(ctx, mx, my, mw, mh, '#16354a', 12, '#c084fc');
+            ctx.beginPath(); ctx.arc(mx + 44, midY, 20, 0, Math.PI * 2); ctx.fillStyle = '#e2edf5'; ctx.fill();
+            ctx.strokeStyle = '#c084fc'; ctx.lineWidth = 2.5; ctx.stroke();
+            label(ctx, 'Cảm biến chuyển động PIR', mx + 78, midY - 4, 15, C.white, '700');
+            label(ctx, 'Phát hiện hồng ngoại thân nhiệt', mx + 78, midY + 16, 12, C.purple);
+        } else if (mod === 'soil') {
+            box(ctx, mx, my, mw, mh, '#143547', 12, '#56dfca');
+            box(ctx, mx + 24, midY - 22, 10, 44, '#d9b56c', 3);
+            box(ctx, mx + 44, midY - 22, 10, 44, '#d9b56c', 3);
+            label(ctx, 'Cảm biến độ ẩm đất', mx + 74, midY - 4, 16, C.white, '700');
+            label(ctx, 'Đọc Analog A0 · So sánh ngưỡng', mx + 74, midY + 16, 12, C.teal);
+        } else if (mod === 'camera') {
+            box(ctx, mx, my, mw, mh, '#132a40', 12, '#56dfca');
+            box(ctx, mx + 18, midY - 20, 52, 40, '#091522', 8, '#56dfca');
+            ctx.beginPath(); ctx.arc(mx + 44, midY, 13, 0, Math.PI * 2); ctx.fillStyle = '#1e4d6b'; ctx.fill();
+            ctx.strokeStyle = '#56dfca'; ctx.lineWidth = 2.5; ctx.stroke();
+            label(ctx, 'Camera AI thị giác máy', mx + 82, midY - 4, 15, C.white, '700');
+            label(ctx, 'Nhận diện đối tượng thời gian thực', mx + 82, midY + 16, 12, C.teal);
+        } else if (mod === 'ir_line') {
+            box(ctx, mx, my, mw, mh, '#182b3e', 12, '#ff8292');
+            for (let i = 0; i < 5; i++) {
+                ctx.beginPath(); ctx.arc(mx + 22 + i * 16, midY, 5.5, 0, Math.PI * 2);
+                ctx.fillStyle = (Math.floor(time * 4) % 5 === i) ? '#ff5c6c' : '#4a2b36'; ctx.fill();
+            }
+            label(ctx, 'Thanh dò line hồng ngoại', mx + 108, midY - 4, 15, C.white, '700');
+            label(ctx, 'Quét vạch đen · Phản hồi bám đường', mx + 108, midY + 16, 11, C.muted);
+        } else if (mod === 'solar') {
+            box(ctx, mx, my, mw, mh, '#13324a', 12, '#ffd77e');
+            box(ctx, mx + 16, midY - 20, 56, 40, '#1d4ed8', 5, '#93c5fd');
+            for (let c = 1; c < 3; c++) wire(ctx, [[mx + 16 + c * 18, midY - 20], [mx + 16 + c * 18, midY + 20]], '#93c5fd', 1.5);
+            wire(ctx, [[mx + 16, midY], [mx + 72, midY]], '#93c5fd', 1.5);
+            label(ctx, 'Tấm pin năng lượng mặt trời', mx + 82, midY - 4, 14, C.white, '700');
+            label(ctx, 'Sạc pin · Cấp nguồn xanh ổn định', mx + 82, midY + 16, 12, C.yellow);
+        } else if (mod === 'imu') {
+            box(ctx, mx, my, mw, mh, '#16344a', 12, '#fb923c');
+            ctx.save(); ctx.translate(mx + 44, midY); ctx.rotate(Math.sin(time * 2.5) * 0.45);
+            box(ctx, -18, -14, 36, 28, '#265878', 5, '#fb923c'); ctx.restore();
+            label(ctx, 'Cảm biến góc MPU6050', mx + 80, midY - 4, 15, C.white, '700');
+            label(ctx, 'Gia tốc · Con quay 3 trục I2C', mx + 80, midY + 16, 12, C.orange);
+        } else if (mod === 'health') {
+            box(ctx, mx, my, mw, mh, '#1f293d', 12, '#ff8292');
+            wire(ctx, [[mx + 14, midY], [mx + 26, midY], [mx + 34, midY - 16], [mx + 42, midY + 14], [mx + 50, midY - 8], [mx + 58, midY], [mx + 72, midY]], '#ff5c6c', 2.5);
+            label(ctx, 'Cảm biến nhịp tim MAX30102', mx + 82, midY - 4, 14, C.white, '700');
+            label(ctx, '76 BPM · SpO2 98%', mx + 82, midY + 16, 12, C.red, '700');
+        } else if (mod === 'keypad') {
+            box(ctx, mx, my, mw, mh, '#153147', 12, '#6fbaff');
+            for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) box(ctx, mx + 20 + c * 15, midY - 19 + r * 14, 11, 10, '#2a5675', 2);
+            label(ctx, 'Bàn phím ma trận Keypad', mx + 76, midY - 4, 15, C.white, '700');
+            label(ctx, 'Nhập mã PIN · Quét hàng / cột', mx + 76, midY + 16, 12, C.blue);
+        } else if (mod === 'joystick') {
+            box(ctx, mx, my, mw, mh, '#153348', 12, '#c084fc');
+            ctx.beginPath(); ctx.arc(mx + 44, midY, 18, 0, Math.PI * 2); ctx.fillStyle = '#0f2030'; ctx.fill();
+            ctx.beginPath(); ctx.arc(mx + 44 + Math.cos(time * 2) * 5, midY + Math.sin(time * 2) * 5, 9, 0, Math.PI * 2); ctx.fillStyle = '#c084fc'; ctx.fill();
+            label(ctx, 'Cần gạt Analog Joystick', mx + 78, midY - 4, 15, C.white, '700');
+            label(ctx, 'Trục X (A0) · Trục Y (A1) · SW', mx + 78, midY + 16, 12, C.purple);
+        } else if (mod === 'wireless') {
+            box(ctx, mx, my, mw, mh, '#15344f', 12, '#6fbaff');
+            for (let a = 1; a <= 3; a++) {
+                ctx.beginPath(); ctx.arc(mx + 44, midY + 12, a * 9, -2.4, -0.7);
+                ctx.strokeStyle = '#6fbaff'; ctx.lineWidth = 2.5; ctx.stroke();
+            }
+            label(ctx, 'Module không dây / RFID / IoT', mx + 82, midY - 4, 14, C.white, '700');
+            label(ctx, 'Truyền dữ liệu TX · RX / SPI', mx + 82, midY + 16, 12, C.blue);
+        } else if (mod === 'custom') {
+            box(ctx, mx, my, mw, mh, '#15364c', 12, wireCol);
+            box(ctx, mx + 18, midY - 18, 44, 36, '#0b1b29', 6, wireCol);
+            for (let k = 0; k < 3; k++) {
+                box(ctx, mx + 12, midY - 12 + k * 10, 6, 4, '#cbd5e1', 1);
+                box(ctx, mx + 62, midY - 12 + k * 10, 6, 4, '#cbd5e1', 1);
+            }
+            const blink = time % 1 < 0.5;
+            ctx.beginPath(); ctx.arc(mx + 40, midY, 5, 0, Math.PI * 2); ctx.fillStyle = blink ? wireCol : '#334e63'; ctx.fill();
+            label(ctx, fitText(ctx, modObj.name, mw - 92, 15, '700'), mx + 80, midY - 4, 15, C.white, '700');
+            label(ctx, fitText(ctx, modObj.sub, mw - 92, 12, '400'), mx + 80, midY + 16, 12, C.teal);
         } else {
-            const on = time % 1 < 0.5;
-            box(ctx, mx, my, mw, mh, '#183246', 12, '#ff8292');
-            ctx.beginPath(); ctx.arc(mx + 48, midY, 18, 0, Math.PI * 2); ctx.fillStyle = on ? '#ff5c6c' : '#5e323c'; ctx.fill();
-            label(ctx, 'Đèn LED báo hiệu', mx + 86, midY - 4, 17, C.white, '700');
-            label(ctx, 'Qua điện trở 220Ω về GND', mx + 86, midY + 18, 13, C.muted);
+            box(ctx, mx, my, mw, mh, '#163349', 12, '#ffd77e');
+            ctx.beginPath(); ctx.arc(mx + 44, midY, 18, 0, Math.PI * 2); ctx.fillStyle = '#244d69'; ctx.fill();
+            ctx.strokeStyle = '#ffd77e'; ctx.lineWidth = 2.5; ctx.stroke();
+            label(ctx, mod === 'input' ? 'Nút nhấn / Biến trở' : 'Cảm biến môi trường', mx + 78, midY - 4, 16, C.white, '700');
+            label(ctx, 'Đọc tín hiệu vào Digital / Analog', mx + 78, midY + 16, 12, C.muted);
         }
     });
-    wire(ctx, [p.GND, [346, p.GND[1]], [346, 502], [456, 502]], C.blue, 3);
-    label(ctx, 'Nối chung mass (GND) và kiểm tra đúng chân nguồn 5V/3.3V trước khi cấp điện', 80, 546, 15, C.muted);
+    wire(ctx, [p.GND, [316, p.GND[1]], [316, 514], [446, 514]], C.blue, 3);
+    label(ctx, 'Sơ đồ 2D minh họa kết nối thực tế · Luôn nối chung GND và ngắt nguồn khi đổi dây', 78, 548, 14, C.muted);
 }
 function drawCustomCircuit(ctx, plan, scene, time = 0) {
     const list = Array.isArray(scene.wiring) && scene.wiring.length ? scene.wiring : [];
     const boardName = plan.board || getTopic(plan.topicId).board;
     const contextText = plainVisual([plan.title, plan.description, plan.board, scene.title, ...list.map(w => `${w.from} ${w.to}`)].join(' '));
 
-    // Automatically select rich, recognizable 2D technical hardware model based on components
+    // 1. 2WD Robot / Motor / L298N
     if (/l298n|l293d|mo\s*to|moto|motor|dong co|2\s*banh|hai\s*banh|banh\s*xe|xe\s*robot|xe\s*do\s*line|tranh\s*vat\s*can/.test(contextText)) {
         drawMotorRobot2WD(ctx, plan, scene, time, contextText);
         return;
     }
-    if (/servo|canh tay|goc quay|thung rac|cua tu dong/.test(contextText)) {
+    // 2. Dedicated single Servo
+    if (/servo|canh tay|goc quay/.test(contextText) && !/hc[\s-]*sr|sieu am|dht|lcd|oled|coi|buzzer|pir|rfid|keypad|joystick|camera/.test(contextText)) {
         drawServoModel(ctx, plan, scene, time);
         return;
     }
-    if (/den giao thong|(?:2|3|hai|ba|nhieu)\s*(?:bong\s*)?led|rgb/.test(contextText) && !/hc[\s-]*sr|dht|lcd|oled|coi|buzzer/.test(contextText)) {
+    // 3. Multi-LED / Traffic light
+    if (/den giao thong|(?:2|3|hai|ba|nhieu)\s*(?:bong\s*)?led|\brgb\b/.test(contextText) && !/hc[\s-]*sr|dht|lcd|oled|coi|buzzer|pir|camera|solar/.test(contextText)) {
         drawMultiLedModel(ctx, plan, scene, time, contextText);
         return;
     }
-    if (/dht|lcd|oled|coi|buzzer|relay|ro le|hc[\s-]*sr|sieu am/.test(contextText)) {
-        drawSensorSmartModel(ctx, plan, scene, time, contextText);
+    // 4. Universal Multi-Component 2D Composer (covers 20+ known modules AND any custom chip/module from AI wiring)
+    if (list.length || /dht|lcd|oled|coi|buzzer|relay|ro le|hc[\s-]*sr|sieu am|khoang cach|pir|chuyen dong|do am dat|tuoi cay|quat|bom|mq[\s-]*\d|khi gas|anh sang|ldr|nut nhan|bien tro|bluetooth|wifi|rfid|lora|camera|keypad|joystick|solar|mat troi|mpu6050|max30102|nhip tim|do line|\bled\b|esp32|raspberry/.test(contextText)) {
+        drawSensorSmartModel(ctx, plan, scene, time, contextText, list);
         return;
     }
 
     label(ctx, 'MÔ HÌNH SƠ ĐỒ KẾT NỐI 2D', 76, 206, 15, C.teal, '700');
-    if (!list.length) {
-        uno(ctx, 112, 240, 230, 195, ['5V', 'D8', 'GND']);
-        box(ctx, 412, 240, 344, 195, '#143349', 16, '#64c7c6');
-        wrap(ctx, boardName, 434, 286, 300, { size: 20, gap: 28, color: C.white, weight: '700', count: 2 });
-        wrap(ctx, scene.title, 434, 348, 300, { size: 16, gap: 24, color: C.muted, count: 3 });
-        wire(ctx, [[342, 280], [412, 280]], C.red, 3.5);
-        wire(ctx, [[342, 320], [412, 320]], C.yellow, 3.5);
-        wire(ctx, [[342, 360], [412, 360]], C.blue, 3.5);
-        label(ctx, 'Ngắt nguồn trước khi thao tác linh kiện và dây nối', 76, 540, 16, C.muted);
-        return;
-    }
-    const shown = list.slice(0, 7);
-    const step = scene.wiringStep;
-    const topY = 226, availH = 284;
-    const rowH = Math.min(44, Math.floor(availH / shown.length));
-    const startY = topY + Math.floor((availH - rowH * shown.length) / 2);
-    const leftX = 82, leftW = 216, rightX = 468, rightW = 304;
-    // Realistic controller PCB on left (with USB port & IC silhouette)
-    box(ctx, leftX, startY - 14, leftW, rowH * shown.length + 28, '#176b75', 14, '#64c7c6');
-    box(ctx, leftX - 10, startY + 12, 18, 44, '#a8b8c2', 3);
-    label(ctx, fitText(ctx, boardName.split('·')[0].trim() || 'BO ĐIỀU KHIỂN', leftW - 24, 15, '700'), leftX + 12, startY - 22, 15, C.white, '700');
-    box(ctx, rightX, startY - 14, rightW, rowH * shown.length + 28, '#183750', 14, '#8cb9d4');
-    label(ctx, 'LINH KIỆN / MODULE NGOẠI VI', rightX + 12, startY - 22, 15, C.white, '700');
-    shown.forEach((entry, index) => {
-        const cy = startY + index * rowH + Math.floor(rowH / 2);
-        const color = WIRE_COLORS[index % WIRE_COLORS.length];
-        const active = step === undefined || index + 1 <= step;
-        const current = step !== undefined && index + 1 === step;
-        box(ctx, leftX + 14, cy - 13, leftW - 26, 26, current ? '#0c2c38' : '#0b1f2c', 6, current ? color : undefined);
-        label(ctx, fitText(ctx, entry.from, leftW - 40, 14, '700'), leftX + 22, cy + 5, 14, active ? C.white : C.muted, '700');
-        box(ctx, rightX + 12, cy - 13, rightW - 24, 26, current ? '#0c2c38' : '#0b1f2c', 6, current ? color : undefined);
-        label(ctx, fitText(ctx, entry.to, rightW - 38, 14, '700'), rightX + 20, cy + 5, 14, active ? C.white : C.muted, '700');
-        const midX = leftX + leftW + 46 + (index % 3) * 28;
-        const pts = [[leftX + leftW, cy], [midX, cy], [rightX, cy]];
-        if (active) {
-            wire(ctx, pts, color, current ? 5.5 : 3.5);
-            pulseAlong(ctx, pts, color, time + index * 0.2, 0.65);
-        } else {
-            ctx.save(); ctx.setLineDash([6, 6]);
-            wire(ctx, pts, '#2c4d63', 2);
-            ctx.restore();
-        }
-    });
-    const statusText = step === 0 ? 'Bước chuẩn bị linh kiện · Ngắt toàn bộ nguồn trước khi đấu dây'
-        : step !== undefined ? `Đang kiểm tra đường nối ${Math.min(step, shown.length)}/${list.length} · Ngắt nguồn khi đổi dây`
-            : `Tổng ${list.length} đường nối chính · Kiểm tra đúng cực trước khi cấp nguồn`;
-    label(ctx, fitText(ctx, statusText, 710, 15, '400'), 76, 548, 15, C.muted);
+    uno(ctx, 112, 240, 230, 195, ['5V', 'D8', 'GND']);
+    box(ctx, 412, 240, 344, 195, '#143349', 16, '#64c7c6');
+    wrap(ctx, boardName, 434, 286, 300, { size: 20, gap: 28, color: C.white, weight: '700', count: 2 });
+    wrap(ctx, scene.title, 434, 348, 300, { size: 16, gap: 24, color: C.muted, count: 3 });
+    wire(ctx, [[342, 280], [412, 280]], C.red, 3.5);
+    wire(ctx, [[342, 320], [412, 320]], C.yellow, 3.5);
+    wire(ctx, [[342, 360], [412, 360]], C.blue, 3.5);
+    label(ctx, 'Ngắt nguồn trước khi thao tác linh kiện và dây nối', 76, 540, 16, C.muted);
 }
 function diagram(ctx, plan, time, scene) {
     if (plan.custom || (Array.isArray(scene.wiring) && scene.wiring.length)) {
@@ -546,20 +702,34 @@ function drawCode(ctx, plan, scene, progress) {
 }
 function drawExperiment(ctx, plan, progress) {
     const x = 103, y = 235, w = 645, h = 234;
-    label(ctx, 'KẾT QUẢ MINH HỌA', x, y - 20, 16, C.teal, '700');
+    const text = plainVisual([plan.title, plan.description, plan.board].join(' '));
+    const isDist = plan.topicId === 'arduino-distance' || /hc[\s-]*sr|sieu am|khoang cach/.test(text);
+    const isTemp = /dht|nhiet do|do am|solar|pin mat troi/.test(text);
+    const isMotor = /l298n|motor|mo to|dong co|servo|pid|xe/.test(text);
+    const isHealth = /nhip tim|max30102|ecg/.test(text);
+    label(ctx, 'KẾT QUẢ & BIỂU ĐỒ MINH HỌA', x, y - 20, 16, C.teal, '700');
     for (let i = 0; i <= 4; i++) {
         const gy = y + i * h / 4;
         wire(ctx, [[x,gy],[x+w,gy]], '#24465a', 1);
     }
-    const distance = plan.topicId === 'arduino-distance';
-    const values = distance ? [30,28,26,22,18,15,20,25,30,34,40,45,42] : [0,0,1,1,0,0,1,1,0,0,1,1,0];
+    const values = isHealth ? [20,20,22,46,8,24,20,20,22,48,6,24,20]
+        : isDist ? [36,32,28,22,16,12,18,24,30,35,42,46,40]
+        : isTemp ? [24,25,26,28,30,32,33,31,29,28,27,26,26]
+        : isMotor ? [10,18,28,36,42,44,44,38,26,18,28,40,44]
+        : [0,0,1,1,0,0,1,1,0,0,1,1,0];
+    const continuous = isHealth || isDist || isTemp || isMotor;
     const shown = Math.max(2, Math.ceil(values.length * Math.min(1, .15 + progress)));
-    const points = values.slice(0,shown).map((value, index) => [x + index / (values.length - 1)*w,
-        distance ? y + h - value / 50*h : y + h - 25 - value*(h-50)]);
-    wire(ctx, points, C.teal, 4);
-    label(ctx, plan.custom ? 'Biểu đồ / trạng thái minh họa theo nội dung' : distance ? 'Khoảng cách (cm)' : 'Trạng thái theo mã: tắt / bật', x, 520, 20, C.white, '700');
+    const points = values.slice(0, shown).map((value, index) => [x + index / (values.length - 1) * w,
+        continuous ? y + h - (value / 50) * h : y + h - 25 - value * (h - 50)]);
+    wire(ctx, points, isHealth ? C.red : isMotor ? C.yellow : C.teal, 4);
+    const caption = isHealth ? 'Xung nhịp tim / tín hiệu sinh học theo thời gian'
+        : isDist ? 'Khoảng cách đo được (cm) & phản hồi cảnh báo'
+        : isTemp ? 'Biến thiên giá trị cảm biến môi trường theo thời gian'
+        : isMotor ? 'Tốc độ / góc đáp ứng điều khiển (PWM / PID)'
+        : plan.custom ? 'Trạng thái đáp ứng minh họa theo nội dung bài giảng' : 'Trạng thái theo mã: tắt / bật';
+    label(ctx, caption, x, 520, 19, C.white, '700');
     label(ctx, 'Thời gian →', x + w - 140, y + h + 28, 15, C.muted);
-    label(ctx, 'Dữ liệu minh họa giúp trực quan hóa nội dung bài giảng.', x, 550, 15, C.muted);
+    label(ctx, 'Dữ liệu minh họa giúp trực quan hóa hoạt động thực tế của hệ thống.', x, 550, 15, C.muted);
 }
 function drawAside(ctx, scene, plan, sceneIndex) {
     box(ctx, 825, 177, 386, 381, C.raised, 16);

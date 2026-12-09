@@ -1,7 +1,7 @@
 import { accountService } from '../../services/AccountService.js';
-import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v8';
-import { TOPICS, resolveVideoRequest, createCatalogPlan, validateVideoPlan, getVideoDuration, getVideoTimeline, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v8';
-import { followVideoJob } from './VideoJobPolling.js?v=studio-v8';
+import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v10';
+import { TOPICS, resolveVideoRequest, createCatalogPlan, validateVideoPlan, getVideoDuration, getVideoTimeline, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v10';
+import { followVideoJob } from './VideoJobPolling.js?v=studio-v10';
 
 const node = (tag, text, className) => {
     const element = document.createElement(tag);
@@ -41,21 +41,14 @@ const randomId = () => {
 };
 const plainText = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 
-/** Smart auto-routing: reuse built-in catalog ONLY when prompt is empty or strictly matches a built-in lesson; otherwise always use AI. */
+/** Smart auto-routing: reuse built-in catalog ONLY when description is empty or a simple built-in focus phrase; EVERY custom prompt goes to AI. */
 function needsAiGeneration(input) {
     const desc = (input.description || '').trim();
     if (!desc) return false;
-    const p = plainText(desc);
-    const hasCustomHardwareOrTopic = /\b(?:[2-9]|\d{2,}|hai|ba|bon|nhieu)\s*(?:bong\s*)?(?:led|den|banh|dong co|motor|mo to|moto)\b|den giao thong|\brgb\b|\bdht[\s-]*\d+|\b(?:servo|esp32|esp8266|raspberry|l298n|l293d|mpu6050|pir|mq2|mq135|lcd|oled|i2c|buzzer|relay|button|potentiometer|ldr|rfid|bluetooth|wifi|motor|moto|stepper|keypad|joystick|neopixel|robot)\b|mo\s*to|\bbanh\s*xe\b|\b2\s*banh\b|hai\s*banh|\bxe\b|canh tay|thung rac|cua tu dong|nha thong minh|may bom|\bquat\b|\bloa\b|cam bien (?:nhiet|do am|khi gas|anh sang|hong ngoai|chuyen dong|mua|do am dat)|\bdong\s+co\b|\bcoi\b|nut nhan|bien tro|ro le|man hinh|xe do line|do line|tranh vat can|ket hop/.test(p);
-    if (hasCustomHardwareOrTopic) return true;
-    const mentionsBuiltIn = /\bhc[\s-]*sr[\s-]*0?4\b|khoang cach|sieu am|ultrasonic|\bmicro\s*:?\s*bit\b|micropython|image\.heart|\b(?:tren|cho|bo|lap|code)\s+micro\b|arduino|\buno\b|\bled\b/.test(p);
-    if (!mentionsBuiltIn) return true;
-    try {
-        resolveVideoRequest({ ...input, allowCustom: false });
-        return false;
-    } catch {
-        return true;
-    }
+    const p = plainText(desc).replace(/[.,!?;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const simpleFocusOnly = /^(?:chi\s+)?(?:lap mach|dau day|viet code|giai thich code|code|chay thu|kiem thu|toan bo bai hoc|tong quan|lap mach va code|lap mach va viet code|code va chay thu)$/.test(p);
+    if (simpleFocusOnly) return false;
+    return true;
 }
 
 export class VideoStudioPage {
@@ -65,7 +58,7 @@ export class VideoStudioPage {
         this.busy = ''; this.scope = ''; this.jobs = []; this.urls = new Set(); this.invalidEditors = new Set();
         this.serviceStatus = { aiAvailable: false, renderAvailable: false }; this.operation = null; this.pollAbort = null;
         this.previewOutdated = false; this.previewIssue = ''; this.planEdited = false;
-        this.voiceEnabled = true; this.spokenScene = -1; this.autoDownloadJobId = null;
+        this.voiceEnabled = true; this.spokenScene = -1; this.autoDownloadJobId = null; this.previewAudio = null; this.ttsCache = new Map(); this.ttsAbort = null;
     }
     $(id) { return this.root.querySelector('#' + id); }
     init() {
@@ -112,6 +105,12 @@ export class VideoStudioPage {
     hasPendingJob() { return Boolean(this.activeJob || this.jobs.some(job => ['submitting', 'queued', 'rendering'].includes(job.status))); }
     stopVoice() {
         this.spokenScene = -1;
+        this.ttsAbort?.abort();
+        this.ttsAbort = null;
+        if (this.previewAudio) {
+            try { this.previewAudio.pause(); this.previewAudio.currentTime = 0; } catch {}
+            this.previewAudio = null;
+        }
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
             try { window.speechSynthesis.cancel(); } catch { /* Ignore synthesis cancel error. */ }
         }
@@ -148,20 +147,71 @@ export class VideoStudioPage {
             .trim();
     }
     speakScene(sceneIndex) {
-        if (!this.voiceEnabled || !this.plan || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+        if (!this.voiceEnabled || !this.plan || typeof window === 'undefined') return;
         const scene = this.plan.scenes[sceneIndex];
         if (!scene?.narration) return;
+        this.stopVoice();
         this.spokenScene = sceneIndex;
-        try {
-            window.speechSynthesis.cancel();
-            const utterance = new SpeechSynthesisUtterance(this.cleanSpeechForPreview(scene.narration));
-            const viVoice = this.pickVietnameseVoice();
-            if (viVoice) utterance.voice = viVoice;
-            utterance.lang = viVoice?.lang || 'vi-VN';
-            utterance.rate = 0.96;
-            utterance.pitch = 1.0;
-            window.speechSynthesis.speak(utterance);
-        } catch { /* Browser speech unavailable. */ }
+        const text = this.cleanSpeechForPreview(scene.narration);
+        const fallbackBrowserVoice = () => {
+            if (!this.playing || !this.voiceEnabled || this.spokenScene !== sceneIndex || !('speechSynthesis' in window)) return;
+            try {
+                window.speechSynthesis.cancel();
+                const utterance = new SpeechSynthesisUtterance(text);
+                const viVoice = this.pickVietnameseVoice();
+                if (viVoice) utterance.voice = viVoice;
+                utterance.lang = viVoice?.lang || 'vi-VN';
+                utterance.rate = 0.96;
+                utterance.pitch = 1.0;
+                window.speechSynthesis.speak(utterance);
+            } catch { /* Browser speech unavailable. */ }
+        };
+        const playUrl = url => {
+            if (!this.playing || !this.voiceEnabled || this.spokenScene !== sceneIndex) return;
+            try {
+                const audio = new Audio(url);
+                this.previewAudio = audio;
+                audio.addEventListener('loadedmetadata', () => {
+                    if (Number.isFinite(audio.duration) && scene.durationSeconds > 1 && audio.duration > scene.durationSeconds - 0.3) {
+                        audio.playbackRate = Math.min(1.18, Math.max(1.0, audio.duration / (scene.durationSeconds - 0.3)));
+                    }
+                }, { once: true });
+                audio.play().catch(() => fallbackBrowserVoice());
+                this.prefetchSceneVoice(sceneIndex + 1);
+            } catch { fallbackBrowserVoice(); }
+        };
+        if (this.ttsCache.has(text)) {
+            playUrl(this.ttsCache.get(text));
+            return;
+        }
+        if (this.signedIn() && typeof this.client.tts === 'function') {
+            const ctrl = new AbortController();
+            this.ttsAbort = ctrl;
+            void this.client.tts(text, ctrl.signal).then(blob => {
+                if (!blob || ctrl.signal.aborted) return;
+                const url = URL.createObjectURL(blob);
+                this.urls.add(url);
+                this.ttsCache.set(text, url);
+                playUrl(url);
+            }).catch(() => {
+                if (!ctrl.signal.aborted) fallbackBrowserVoice();
+            });
+            return;
+        }
+        fallbackBrowserVoice();
+    }
+    prefetchSceneVoice(sceneIndex) {
+        if (!this.voiceEnabled || !this.plan || !this.signedIn() || typeof this.client.tts !== 'function') return;
+        const scene = this.plan.scenes[sceneIndex];
+        if (!scene?.narration) return;
+        const text = this.cleanSpeechForPreview(scene.narration);
+        if (!text || this.ttsCache.has(text)) return;
+        void this.client.tts(text, this.scopeAbort?.signal).then(blob => {
+            if (!blob || this.ttsCache.has(text)) return;
+            const url = URL.createObjectURL(blob);
+            this.urls.add(url);
+            this.ttsCache.set(text, url);
+        }).catch(() => {});
     }
     currentSceneIndex(timeSeconds) {
         if (!this.plan) return 0;
@@ -262,7 +312,7 @@ export class VideoStudioPage {
         for (const reference of this.plan.references) {
             const item = node('li'), link = node('a', reference.title); link.href = reference.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; item.append(link); this.$('studioReferences')?.append(item);
         }
-        this.$('studioEmpty').hidden = true; this.draw(); this.controls();
+        this.$('studioEmpty').hidden = true; this.draw(); this.controls(); this.prefetchSceneVoice(0);
     }
     draw() {
         if (!this.plan || !this.context) return;
