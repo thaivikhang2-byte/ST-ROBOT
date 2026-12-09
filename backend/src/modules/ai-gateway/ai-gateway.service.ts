@@ -156,8 +156,8 @@ export class AiGatewayService {
     validateInlineImages(images);
     const textRequest = images.length ? JSON.stringify({ ...dto,
       messages: dto.messages.map(({ images: _images, ...message }) => message) }) : serialized;
-    if (Buffer.byteLength(textRequest) > 64000
-      || Buffer.byteLength(serialized) > (images.length ? AI_INLINE_IMAGE_LIMITS.requestBytes : 64000))
+    if (Buffer.byteLength(textRequest) > 128000
+      || Buffer.byteLength(serialized) > (images.length ? AI_INLINE_IMAGE_LIMITS.requestBytes : 128000))
       throw new BadRequestException('AI request exceeds its text or image size limit');
     if (streaming && !model.capabilities.includes('streaming'))
       throw new AiError(
@@ -302,16 +302,19 @@ export class AiGatewayService {
     // Vietnamese UTF-8 averages ~2.5-3 bytes/char (~3+ bytes/token); avoid 4x over-reservation that trips daily quotas.
     const inputBound = Math.ceil(Buffer.byteLength(textRequest) / 3) + dto.messages.length * 64 + 256
       + images.length * AI_INLINE_IMAGE_LIMITS.reservedTokensPerImage;
-    const output = dto.maxOutputTokens ?? 1024;
+    const effectiveMaxInput = Math.max(model.max_input_tokens, 65536);
+    const effectiveMaxOutput = Math.max(model.max_output_tokens, 4096);
+    const effectiveContext = Math.max(model.context_tokens, effectiveMaxInput + effectiveMaxOutput);
+    const output = Math.min(dto.maxOutputTokens ?? 1024, effectiveMaxOutput);
     if (
-      output > model.max_output_tokens ||
-      inputBound > model.max_input_tokens ||
-      inputBound + output > model.context_tokens
+      output > effectiveMaxOutput ||
+      inputBound > effectiveMaxInput ||
+      inputBound + output > effectiveContext
     )
       throw new AiError(
         ErrorCode.AI_REQUEST_LIMIT_EXCEEDED,
         400,
-        'Request exceeds configured model token limits',
+        'Ngữ cảnh cuộc trò chuyện quá dài so với giới hạn mô hình. Hãy tạo đoạn chat mới hoặc rút gọn câu hỏi.',
       );
     return inputBound + output;
   }
