@@ -80,7 +80,7 @@ export class VideoStudioTransport implements OnModuleDestroy {
       const health = path === '/health';
       const response = await fetch(config.baseUrl + path, {
         method, signal, redirect: 'manual',
-        headers: { Accept: path.endsWith('/video') ? 'video/mp4' : 'application/json',
+        headers: { Accept: path.endsWith('/video') ? 'video/mp4' : path === '/speech' ? 'audio/wav' : 'application/json',
           ...(health ? { 'Cache-Control': 'no-cache' } : { Authorization: 'Bearer ' + config.secret }),
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
         ...(body === undefined ? {} : { body }),
@@ -242,6 +242,19 @@ export class VideoStudioTransport implements OnModuleDestroy {
         'Tải video quá thời gian cho phép. Bấm Tải MP4 lại; không cần tạo video mới.', HttpStatus.REQUEST_TIMEOUT);
       throw error;
     }
+  }
+  async speech(text: string, signal?: AbortSignal): Promise<Buffer> {
+    const config = this.requireSettings();
+    const body = JSON.stringify({ text: text.slice(0, 2800) });
+    const deadline = this.signal(signal, 25000);
+    const response = await this.response(config, '/speech', 'POST', deadline, body);
+    await this.accepted(response);
+    if (!/^audio\/wav(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) {
+      await response.body?.cancel(); throw invalidResponse();
+    }
+    const bytes = await this.bytes(response, 4 * 1024 * 1024, deadline);
+    if (bytes.length < 44 || bytes.subarray(0, 4).toString('ascii') !== 'RIFF') throw invalidResponse();
+    return bytes;
   }
   async cancel(id: string, signal?: AbortSignal): Promise<void> {
     const config = this.requireSettings();

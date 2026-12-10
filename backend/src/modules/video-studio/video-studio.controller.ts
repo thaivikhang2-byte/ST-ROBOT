@@ -69,13 +69,13 @@ export class VideoStudioController {
 
   @Post('tts')
   @Throttle({default: {limit: 90, ttl: 60000}})
-  @ApiOperation({summary: 'Synthesize native Vietnamese MP3 speech for live Video Studio preview'})
+  @ApiOperation({summary: 'Synthesize offline neural Vietnamese speech for live Video Studio preview'})
   async tts(@Body() body: { text?: string }, @Res() response: Response) {
-    const audio = await this.studio.synthesizePreviewSpeech(body?.text ?? '');
-    response.setHeader('Content-Type', 'audio/mpeg');
-    response.setHeader('Content-Length', String(audio.length));
+    const audio = await this.connected(response, signal => this.studio.synthesizePreviewSpeech(body?.text ?? '', signal));
+    response.setHeader('Content-Type', audio.contentType);
+    response.setHeader('Content-Length', String(audio.buffer.length));
     response.setHeader('Cache-Control', 'private, max-age=3600');
-    response.send(audio);
+    response.send(audio.buffer);
   }
 
 }

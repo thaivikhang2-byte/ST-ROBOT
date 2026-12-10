@@ -1,13 +1,13 @@
 import http from 'node:http';
 import { createReadStream } from 'node:fs';
-import { mkdir, mkdtemp, rm, readdir, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { validateVideoPlan, getCaptionCues } from '../frontend/src/modules/video-studio/core/index.mjs';
 import { renderVideo, runtimeCapabilities, VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS } from './render.mjs';
-import { VOICE_ID } from './speech.mjs';
+import { VOICE_ID, synthesizeNarration } from './speech.mjs';
 
 const errors = Object.freeze({
   VIDEO_STUDIO_AUTH: 'Máy chủ dựng video yêu cầu xác thực.',
@@ -113,6 +113,35 @@ export function createStudioWorker({ secret, renderer = renderVideo, available =
       });
       if (!authorized(req.headers.authorization, secret)) { req.resume(); return fail(401, 'VIDEO_STUDIO_AUTH'); }
       await cleanup();
+      if (req.method === 'POST' && req.url === '/speech') {
+        if (!available) return fail(503, 'VIDEO_STUDIO_NOT_READY');
+        if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '') || Number(req.headers['content-length'] || 0) > 8192) {
+          req.resume(); return fail(400, 'VIDEO_STUDIO_PLAN_INVALID');
+        }
+        const chunks = []; let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > 8192) return fail(413, 'VIDEO_STUDIO_PLAN_INVALID');
+          chunks.push(chunk);
+        }
+        let text = '';
+        try {
+          const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (!input || typeof input.text !== 'string' || !input.text.trim() || input.text.length > 3000) throw Error();
+          text = input.text.trim();
+        } catch { return fail(400, 'VIDEO_STUDIO_NARRATION_INVALID'); }
+        await mkdir(rootDirectory, { recursive: true, mode: 0o700 });
+        const dir = await mkdtemp(join(rootDirectory, 'tts-'));
+        try {
+          const out = await synthesizeNarration([{ narration: text }], dir, { signal: AbortSignal.timeout(25000) });
+          const wav = await readFile(out.files[0]);
+          res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length });
+          res.end(wav);
+          return;
+        } finally {
+          await rm(dir, { recursive: true, force: true }).catch(() => {});
+        }
+      }
       if (req.method === 'POST' && req.url === '/jobs') {
         if (!available) return fail(503, 'VIDEO_STUDIO_NOT_READY');
         if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '') || Number(req.headers['content-length'] || 0) > 65536) {
