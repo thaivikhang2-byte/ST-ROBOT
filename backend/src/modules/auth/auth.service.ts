@@ -234,12 +234,8 @@ export class AuthService {
       )
         return null;
       if (stored.is_revoked) {
-        await tx.refreshToken.updateMany({
-          where: { user_id: user.id, family_id: stored.family_id },
-          data: { is_revoked: true },
-        });
-        await AuditService.record(tx, 'auth.refresh_reuse', user.id, stored.family_id);
-        return null; // Commit revocation before throwing outside the transaction.
+        // Reject only the stale request without revoking the user's active session family across other tabs.
+        return null;
       }
       const consumed = await tx.refreshToken.updateMany({
         where: { id: stored.id, is_revoked: false },

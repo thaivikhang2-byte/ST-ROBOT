@@ -54,7 +54,7 @@ export class TokenService {
           ...(audience ? { audience } : {}),
         },
       );
-    const expiresIn = this.configService.get<string>('jwt.expiration', '15m');
+    const expiresIn = this.configService.get<string>('jwt.expiration', '7d');
     return {
       accessToken: await sign(
         'access',
@@ -64,7 +64,7 @@ export class TokenService {
       refreshToken: await sign(
         'refresh',
         this.configService.getOrThrow<string>('jwt.refreshSecret'),
-        this.configService.get<string>('jwt.refreshExpiration', '7d'),
+        this.configService.get<string>('jwt.refreshExpiration', '365d'),
       ),
       expiresIn,
     };

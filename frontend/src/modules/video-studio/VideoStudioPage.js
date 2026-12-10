@@ -1,6 +1,6 @@
 import { accountService } from '../../services/AccountService.js';
 import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v11';
-import { TOPICS, resolveVideoRequest, createCatalogPlan, estimateNarrationSeconds, validateVideoPlan, getVideoDuration, getVideoTimeline, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v11';
+import { TOPICS, resolveVideoRequest, createCatalogPlan, estimateNarrationSeconds, validateVideoPlan, getVideoDuration, getVideoTimeline, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v13';
 import { followVideoJob } from './VideoJobPolling.js?v=studio-v11';
 
 const node = (tag, text, className) => {
@@ -96,9 +96,13 @@ export class VideoStudioPage {
         this.previewOutdated = true; this.previewIssue = reason; this.pause(); this.controls();
     }
     readInput() {
-        return { topicId: this.$('studioTopic').value, description: this.$('studioDescription').value.trim(),
-            focus: this.$('studioFocus').value,
-            level: this.$('studioLevel').value, style: this.$('studioStyle').value };
+        return {
+            topicId: this.$('studioTopic')?.value || 'arduino-led',
+            description: (this.$('studioDescription')?.value || '').trim(),
+            focus: this.$('studioFocus')?.value || 'auto',
+            level: this.$('studioLevel')?.value || 'beginner',
+            style: this.$('studioStyle')?.value || 'guided',
+        };
     }
     current(ticket, signal) { return ticket === this.scope && !signal?.aborted; }
     signedIn() { return Boolean(this.account.user?.id && !this.account.sessionOffline); }
@@ -332,10 +336,7 @@ export class VideoStudioPage {
         renderBtn.disabled = locked || !exportable || !this.signedIn() || !this.serviceStatus.renderAvailable || this.hasPendingJob();
         renderBtn.title = !this.signedIn() ? 'Đăng nhập để tải video MP4 có giọng đọc'
             : !this.serviceStatus.renderAvailable ? 'Dịch vụ xuất MP4 chưa được bật trên máy chủ' : 'Tải video MP4 có giọng đọc tiếng Việt';
-        const admin = this.account.user?.isEmailVerified && this.account.user?.permissions?.includes('ai:manage')
-            && this.account.user?.roles?.some(role => role.group === 'MANAGER' && role.scopeType === 'SYSTEM');
-        const setupLink = this.$('studioSetupLink');
-        if (setupLink) setupLink.hidden = !this.signedIn() || !admin || this.serviceStatus.renderAvailable;
+
         const refreshBtn = this.$('studioRefreshJobs');
         if (refreshBtn) refreshBtn.disabled = locked || !this.signedIn();
         const importInput = this.$('studioImport');

@@ -72,9 +72,9 @@ export const redisConfig = registerAs('redis', () => redisConnection(process.env
 
 export const jwtConfig = registerAs('jwt', () => ({
   secret: process.env.JWT_SECRET,
-  expiration: process.env.JWT_EXPIRATION || '15m',
+  expiration: process.env.JWT_EXPIRATION || '7d',
   refreshSecret: process.env.JWT_REFRESH_SECRET,
-  refreshExpiration: process.env.JWT_REFRESH_EXPIRATION || '7d',
+  refreshExpiration: process.env.JWT_REFRESH_EXPIRATION || '365d',
   issuer: process.env.JWT_ISSUER || undefined,
   audience: process.env.JWT_AUDIENCE || undefined,
 }));

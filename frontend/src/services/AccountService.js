@@ -76,6 +76,9 @@ export class AccountError extends Error {
 }
 
 const browserStorage = () => {
+    try {
+        if (globalThis.localStorage) return globalThis.localStorage;
+    } catch { /* Fall back to sessionStorage if localStorage is blocked. */ }
     try { return globalThis.sessionStorage; } catch { return undefined; }
 };
 
@@ -114,15 +117,42 @@ export class AccountService {
         this.sessionOffline = false;
         this._cachedUser = null;
         try {
-            const saved = JSON.parse(storage?.getItem(ACCOUNT_SESSION_KEY) || 'null');
+            let rawSaved = storage?.getItem(ACCOUNT_SESSION_KEY);
+            // Seamlessly migrate any legacy sessionStorage session into persistent localStorage.
+            if (!rawSaved && typeof globalThis.sessionStorage !== 'undefined' && storage !== globalThis.sessionStorage) {
+                rawSaved = globalThis.sessionStorage.getItem(ACCOUNT_SESSION_KEY);
+                if (rawSaved) {
+                    try { storage?.setItem(ACCOUNT_SESSION_KEY, rawSaved); globalThis.sessionStorage.removeItem(ACCOUNT_SESSION_KEY); } catch {}
+                }
+            }
+            const saved = JSON.parse(rawSaved || 'null');
             // A token from a different configured server must never be sent to this server.
             if (saved?.version === 1 && saved.baseUrl === baseUrl && typeof saved.refreshToken === 'string') {
                 this._refreshToken = saved.refreshToken;
+                if (typeof saved.accessToken === 'string' && saved.accessToken) this._accessToken = saved.accessToken;
                 const cached = saved.profile;
                 if (cached && typeof cached.id === 'string' && /^[a-zA-Z0-9_-]{1,120}$/.test(cached.id) && typeof cached.email === 'string')
                     this._cachedUser = { id: cached.id, email: cached.email.slice(0, 255), firstName: String(cached.firstName || '').slice(0, 100), lastName: String(cached.lastName || '').slice(0, 100), isEmailVerified: cached.isEmailVerified === true, roles: [], permissions: [] };
             }
         } catch { /* Invalid or disabled storage is equivalent to no persisted session. */ }
+        if (typeof globalThis.window !== 'undefined') {
+            try {
+                globalThis.window.addEventListener('storage', event => {
+                    if (event.key !== ACCOUNT_SESSION_KEY) return;
+                    if (!event.newValue) {
+                        if (this._refreshToken || this._user) this._clear();
+                        return;
+                    }
+                    try {
+                        const updated = JSON.parse(event.newValue);
+                        if (updated?.version === 1 && updated.baseUrl === this.baseUrl && typeof updated.refreshToken === 'string') {
+                            this._refreshToken = updated.refreshToken;
+                            if (typeof updated.accessToken === 'string' && updated.accessToken) this._accessToken = updated.accessToken;
+                        }
+                    } catch {}
+                });
+            } catch {}
+        }
         if (this._warmup) {
             try {
                 const hint = JSON.parse(storage?.getItem(ACCOUNT_CONNECTION_KEY) || 'null');
@@ -383,11 +413,41 @@ export class AccountService {
         this._persist();
     }
 
+    _hasFreshAccessToken() {
+        if (!this._accessToken || typeof this._accessToken !== 'string') return false;
+        const parts = this._accessToken.split('.');
+        if (parts.length !== 3) return false;
+        try {
+            const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+            const payload = JSON.parse(atob(b64));
+            return Number.isFinite(payload?.exp) && payload.exp > Math.floor(Date.now() / 1000) + 60;
+        } catch { return false; }
+    }
+
+    _syncTokensFromStorage() {
+        try {
+            const saved = JSON.parse(this.storage?.getItem(ACCOUNT_SESSION_KEY) || 'null');
+            if (saved?.version === 1 && saved.baseUrl === this.baseUrl) {
+                let changed = false;
+                if (typeof saved.refreshToken === 'string' && saved.refreshToken && saved.refreshToken !== this._refreshToken) {
+                    this._refreshToken = saved.refreshToken;
+                    changed = true;
+                }
+                if (typeof saved.accessToken === 'string' && saved.accessToken && saved.accessToken !== this._accessToken) {
+                    this._accessToken = saved.accessToken;
+                    changed = true;
+                }
+                return changed;
+            }
+        } catch {}
+        return false;
+    }
+
     _persist() {
         const user = this._user || this._cachedUser;
         const profile = user ? { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName, isEmailVerified: user.isEmailVerified === true } : null;
         try {
-            this.storage?.setItem(ACCOUNT_SESSION_KEY, JSON.stringify({ version: 1, baseUrl: this.baseUrl, refreshToken: this._refreshToken, profile }));
+            this.storage?.setItem(ACCOUNT_SESSION_KEY, JSON.stringify({ version: 1, baseUrl: this.baseUrl, accessToken: this._accessToken, refreshToken: this._refreshToken, profile }));
         } catch { /* Login still works in memory if browser storage is disabled. */ }
     }
 
@@ -407,12 +467,24 @@ export class AccountService {
 
     ready() {
         if (!this._readyPromise) this._readyPromise = (async () => {
-            if (!this.configured || !this._refreshToken) return null;
+            this._syncTokensFromStorage();
+            if (!this.configured || (!this._refreshToken && !this._accessToken)) return null;
             const generation = this._generation;
             try {
-                const refreshed = await this._refresh();
-                if (generation !== this._generation) return this._user;
-                const user = refreshed || await this.request('/v1/auth/me');
+                let user = null;
+                if (this._hasFreshAccessToken()) {
+                    try {
+                        user = await this._send('/v1/auth/me');
+                    } catch (meErr) {
+                        if (meErr?.status !== 401) throw meErr;
+                        this._accessToken = '';
+                    }
+                }
+                if (!user) {
+                    const refreshed = await this._refresh();
+                    if (generation !== this._generation) return this._user;
+                    user = refreshed || await this.request('/v1/auth/me');
+                }
                 if (generation !== this._generation) return this._user;
                 const changed = this._user !== user || this.sessionOffline;
                 this._user = user;
@@ -424,11 +496,16 @@ export class AccountService {
             } catch (error) {
                 if (generation !== this._generation || error.code === 'SESSION_CHANGED') return this._user;
                 this.sessionError = error;
-                if (error.status === 401) this._clear();
-                else if (this._cachedUser && ['NETWORK_ERROR', 'REQUEST_ABORTED', 'BACKEND_UNAVAILABLE'].includes(error.code)) {
-                    // A cached identity scopes offline work only. The server still authorizes every API call.
+                if (error.status === 401) {
+                    // Only clear if storage does not have a newer token refreshed by another tab.
+                    if (this._syncTokensFromStorage() && this._hasFreshAccessToken()) {
+                        this._readyPromise = null;
+                        return this.ready();
+                    }
+                    this._clear();
+                } else if (this._cachedUser) {
+                    // Keep cached identity during transient network/server wakeup glitches — never log user out!
                     this._user = this._cachedUser;
-                    this._accessToken = '';
                     this.sessionOffline = true;
                     this._notify();
                     return this._user;
@@ -520,6 +597,7 @@ export class AccountService {
 
     _refresh() {
         if (this._refreshPromise) return this._refreshPromise;
+        this._syncTokensFromStorage();
         const token = this._refreshToken, generation = this._generation;
         const ownerId = this._user?.id || this._cachedUser?.id;
         if (!token) return Promise.reject(new AccountError('Vui lòng đăng nhập để tiếp tục.', 401, 'UNAUTHORIZED'));
