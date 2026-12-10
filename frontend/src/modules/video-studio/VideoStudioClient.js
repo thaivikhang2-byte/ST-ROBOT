@@ -68,7 +68,7 @@ export class VideoStudioClient {
     }
     async createAiPlan(input, signal) {
         const value = await this.request('/plans', { method: 'POST', signal, timeoutMs: 110000,
-            body: { ...input, mode: 'ai' } });
+            body: { ...input, durationSeconds: input.durationSeconds ?? 60, mode: 'ai' } });
         if (!value?.plan || typeof value.planToken !== 'string') throw studioError('STUDIO_RESPONSE_INVALID', 'Chưa nhận được kịch bản đầy đủ từ máy chủ.');
         return value;
     }
