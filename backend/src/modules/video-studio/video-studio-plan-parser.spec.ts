@@ -33,8 +33,8 @@ describe('Bounded video script response parsing', () => {
     expect(parse(content)).toEqual(value); // Semantic scene limits are validated separately by the service.
   });
   it('rejects excessive UTF-8 data before scanning', () => {
-    expect(() => parse('x'.repeat(24001))).toThrow(expect.objectContaining({ reason: 'oversized' }));
-    expect(() => parse('ế'.repeat(22000))).toThrow(expect.objectContaining({ reason: 'oversized' }));
+    expect(() => parse('x'.repeat(32001))).toThrow(expect.objectContaining({ reason: 'oversized' }));
+    expect(() => parse('ế'.repeat(27000))).toThrow(expect.objectContaining({ reason: 'oversized' }));
   });
 });
 
