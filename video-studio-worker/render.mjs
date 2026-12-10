@@ -66,7 +66,7 @@ async function mediaInfo(path, signal) {
   let info;
   try { info = JSON.parse(stdout); } catch { throw new RenderError('VIDEO_STUDIO_MEDIA_INVALID'); }
   const duration = Number(info?.format?.duration);
-  if (!Number.isFinite(duration) || duration <= 0 || duration > 181) throw new RenderError('VIDEO_STUDIO_MEDIA_INVALID');
+  if (!Number.isFinite(duration) || duration <= 0 || duration > 305) throw new RenderError('VIDEO_STUDIO_MEDIA_INVALID');
   return { ...info, duration };
 }
 
@@ -104,21 +104,18 @@ export async function renderVideo(inputPlan, { directory, signal, onProgress = (
     const scene = requested.scenes[index];
     const speechFile = speechFiles[index];
     const info = await mediaInfo(speechFile, signal);
-    const duration = Math.max(scene.durationSeconds, Math.ceil((info.duration + 0.45) * VIDEO_FPS) / VIDEO_FPS);
+    const duration = Math.max(4, Math.ceil((info.duration + 0.55) * VIDEO_FPS) / VIDEO_FPS);
     if (duration > 60) throw new RenderError('VIDEO_STUDIO_NARRATION_TOO_LONG');
     sceneDurations.push(duration); narrationDurations.push(info.duration);
     onProgress({ progress: 15 + Math.round((index + 1) / requested.scenes.length * 7), stage: 'narration', phase: 'speech' });
   }
   const durationSeconds = sceneDurations.reduce((sum, duration) => sum + duration, 0);
-  if (durationSeconds > 180) throw new RenderError('VIDEO_STUDIO_NARRATION_TOO_LONG');
+  if (durationSeconds > 300) throw new RenderError('VIDEO_STUDIO_NARRATION_TOO_LONG');
   const plan = validateVideoPlan({ ...requested, durationSeconds,
     scenes: requested.scenes.map((scene, index) => ({ ...scene, durationSeconds: sceneDurations[index], narrationSeconds: narrationDurations[index] })) });
   const narrationFile = join(directory, 'narration.wav');
-  const voiceChain = speech.source === 'cloud-vi'
-    ? 'aformat=sample_fmts=s16:sample_rates=44100:channel_layouts=mono,highpass=f=70,lowpass=f=11000,acompressor=threshold=-20dB:ratio=2:attack=12:release=150,alimiter=limit=0.92:level=false'
-    : 'aformat=sample_fmts=s16:sample_rates=44100:channel_layouts=mono,highpass=f=85,lowpass=f=6800,equalizer=f=240:t=q:w=1.2:g=2,equalizer=f=3200:t=q:w=1.5:g=-2.5,acompressor=threshold=-18dB:ratio=2.5:attack=10:release=120,alimiter=limit=0.90:level=false';
   const filters = sceneDurations.map((duration, index) =>
-    `[${index}:a]${voiceChain},apad,atrim=duration=${duration.toFixed(6)},asetpts=PTS-STARTPTS[a${index}]`).join(';')
+    `[${index}:a]aformat=sample_fmts=s16:sample_rates=22050:channel_layouts=mono,highpass=f=60,alimiter=limit=0.95:level=false,apad,atrim=duration=${duration.toFixed(6)},asetpts=PTS-STARTPTS[a${index}]`).join(';')
     + ';' + sceneDurations.map((_duration, index) => `[a${index}]`).join('')
     + `concat=n=${sceneDurations.length}:v=0:a=1[aout]`;
   await runTool(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-filter_threads', '1', '-filter_complex_threads', '1', ...speechFiles.flatMap(path => ['-i', path]),

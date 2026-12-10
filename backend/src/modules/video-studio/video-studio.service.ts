@@ -36,6 +36,15 @@ const safeMessages: Record<string, string> = {
   VIDEO_STUDIO_SUBMISSION_FAILED: 'Chưa gửi được tác vụ dựng video. Không tự gửi lại để tránh tạo trùng.',
 };
 
+function estimateNarrationSeconds(narration: string, minSeconds = 6): number {
+  const clean = String(narration || '').trim();
+  if (!clean) return Math.max(4, minSeconds);
+  const words = clean.split(/\s+/).filter(Boolean).length;
+  const pauses = (clean.match(/[,.;:!?]/g) || []).length;
+  const estimated = words / 2.55 + pauses * 0.22 + 1.4;
+  return Math.round(Math.max(minSeconds, Math.min(55, estimated)) * 10) / 10;
+}
+
 @Injectable()
 export class VideoStudioService {
   constructor(private readonly db: PrismaService, private readonly access: LearningAccessService,
@@ -88,8 +97,8 @@ export class VideoStudioService {
       ? await this.gateway.configurationStatus(current).catch(() => ({ available: false })) : { available: false };
     return { catalogAvailable: true, aiAvailable: ai.available === true,
       renderAvailable: this.worker.configured(), topics: await this.catalog.topics(),
-      limits: { durations: [30, 60, 90], activeJobs: 3, jobsPerDay: 50, planProofMinutes: 15, downloadBytes: 50 * 1024 * 1024 },
-      rendering: { format: 'video/mp4', voice: 'native-vietnamese', retention: 'temporary-worker-files' },
+      limits: { autoDuration: true, minDurationSeconds: 15, maxDurationSeconds: 300, activeJobs: 3, jobsPerDay: 50, planProofMinutes: 15, downloadBytes: 50 * 1024 * 1024 },
+      rendering: { format: 'video/mp4', voice: 'offline-vietnamese', retention: 'temporary-worker-files' },
     };
   }
   async authorize(actor: RequestUser, value: unknown) {
@@ -121,10 +130,10 @@ export class VideoStudioService {
         '- "circuit": use for hardware assembly/wiring. Put all pin connections ONCE in top-level "wiring" (up to 12 pairs covering ALL requested components) and set "wiringStep" (0 for component prep, 1..N for step-by-step wiring).',
         '- "code": use when code/programming is requested or helpful for a full lesson. Put complete working source code ONCE in top-level "code", set "codeFile", and set 1-indexed "codeRange":[start,end] on each "code" scene.',
         '- "experiment": use for live behavior, measurements, testing, or troubleshooting.',
-        'Generate 3 to 8 scenes tailored to duration (30s -> 3-4 scenes, 60s -> 4-6 scenes, 90s -> 5-8 scenes).',
+        'Choose the natural number of scenes (typically 4 to 9 scenes, up to 10) needed to explain EVERY part of the user request clearly and thoroughly without rushing or cutting off. Write complete, natural Vietnamese narration for each scene; video duration will automatically adapt to fit every spoken sentence completely.',
       ].join('\n') }, { role: 'user', content: [
         `Yêu cầu tạo video của người dùng: ${canonical.description || ''}`,
-        `Thời lượng mục tiêu: ${canonical.durationSeconds} giây.`,
+        `Thời lượng: Tự động cân đối hoàn toàn theo nội dung (không gò bó 30/60/90 giây; trình bày đầy đủ, tự nhiên và cân bằng).`,
         `Trình độ: ${dto.level === 'intermediate' ? 'Đã biết cơ bản' : 'Người mới / phổ thông'}.`,
         `Phong cách: ${dto.style === 'concise' ? 'Ngắn gọn, súc tích' : 'Kể/giải thích từng bước sinh động'}.`,
         ...(dto.focus && dto.focus !== 'auto' ? [`Trọng tâm người dùng chọn thêm: ${dto.focus}.`] : []),
@@ -186,22 +195,18 @@ export class VideoStudioService {
           && typeof (item as { from?: unknown }).from === 'string' && (item as { from: string }).from.trim()
           && typeof (item as { to?: unknown }).to === 'string' && (item as { to: string }).to.trim()))
         .map(item => ({ from: item.from.trim().slice(0, 60), to: item.to.trim().slice(0, 60) }));
-      let used = 0;
-      const scenes = rewritten.map((row, index) => {
+      const scenes = rewritten.slice(0, 10).map((row, index) => {
         if (!row || typeof row !== 'object') throw invalid('Cảnh AI trả về chưa hợp lệ.');
         const item = row as Record<string, unknown>;
         const kind = typeof item.kind === 'string' && ['story', 'intro', 'circuit', 'code', 'experiment', 'recap'].includes(item.kind) ? item.kind : 'story';
         const rawTitle = typeof item.title === 'string' ? item.title.trim().slice(0, 140) : '';
-        const rawNarration = typeof item.narration === 'string' ? item.narration.trim().slice(0, 600) : '';
+        const rawNarration = typeof item.narration === 'string' ? item.narration.trim().slice(0, 900) : '';
         const rawBullets = Array.isArray(item.bullets)
           ? item.bullets.filter(v => typeof v === 'string' && v.trim()).slice(0, 3).map(v => String(v).trim().slice(0, 130)) : [];
         if (!rawTitle || !rawNarration)
           throw invalid('AI chưa trả về đầy đủ tiêu đề và lời dẫn cho cảnh. Bản xem trước trước đó vẫn được giữ.');
         const bullets = rawBullets.length ? rawBullets : [rawTitle.slice(0, 130)];
-        const durationSeconds = index === rewritten.length - 1
-          ? Math.max(1, Math.round((canonical.durationSeconds - used) * 10) / 10)
-          : Math.max(1, Math.round((canonical.durationSeconds / rewritten.length) * 10) / 10);
-        used += durationSeconds;
+        const durationSeconds = estimateNarrationSeconds(rawNarration, 6);
         const sceneCode = typeof item.code === 'string' && item.code.trim()
           ? item.code.replace(/\r\n/g, '\n').trimEnd().slice(0, 4500) : rawCode;
         const codeLines = sceneCode ? sceneCode.split('\n').length : 0;
@@ -238,8 +243,10 @@ export class VideoStudioService {
           ...(visualItems.length ? { visualItems } : {}),
         };
       });
+      const totalDuration = Math.round(scenes.reduce((sum, s) => sum + s.durationSeconds, 0) * 10) / 10;
       const plan = await this.catalog.validate({
         ...canonical, custom: true, ...(rawBoard ? { board: rawBoard } : {}),
+        durationSeconds: totalDuration,
         title: generatedTitle.trim(), origin: 'ai', scenes, references: [],
       });
       return { plan, planToken: this.sign(actor, plan) };
@@ -248,7 +255,7 @@ export class VideoStudioService {
     const ids = new Set();
     const scenes = canonical.scenes.map(scene => {
       const edited = rewritten.find(row => row && typeof row === 'object' && row.id === scene.id);
-      if (!edited || ids.has(edited.id) || typeof edited.narration !== 'string' || !edited.narration.trim() || edited.narration.length > 600)
+      if (!edited || ids.has(edited.id) || typeof edited.narration !== 'string' || !edited.narration.trim() || edited.narration.length > 900)
         throw invalid('Lời giảng AI chưa hợp lệ. Kịch bản mẫu vẫn có thể dùng.');
       ids.add(edited.id);
       const title = edited.title;
@@ -256,11 +263,13 @@ export class VideoStudioService {
       if (typeof title !== 'string' || !title.trim() || title.length > 140 || !Array.isArray(bullets)
         || bullets.length < 1 || bullets.length > 3 || bullets.some(value => typeof value !== 'string' || !value.trim() || value.length > 130))
         throw invalid('AI chưa trả về tiêu đề và ý chính hợp lệ. Bản xem trước trước đó vẫn được giữ; không tự gọi AI lại.');
-      if (edited.narration.trim().split(/\s+/).length > Math.max(40, Math.ceil(scene.durationSeconds * 6)))
-        throw invalid('AI viết lời giảng quá dài so với thời lượng đã chọn. Hãy tăng thời lượng hoặc yêu cầu giảng ngắn hơn; chưa gửi tác vụ dựng video.');
-      return { ...scene, title: title.trim(), bullets: bullets.map(value => value.trim()), narration: edited.narration.trim() };
+      const narration = edited.narration.trim();
+      const durationSeconds = estimateNarrationSeconds(narration, 6);
+      return { ...scene, title: title.trim(), bullets: bullets.map(value => value.trim()), narration, durationSeconds };
     });
+    const totalDuration = Math.round(scenes.reduce((sum, s) => sum + s.durationSeconds, 0) * 10) / 10;
     const plan = await this.catalog.validate({ ...canonical,
+      durationSeconds: totalDuration,
       title: generatedTitle.trim(), origin: 'ai', scenes });
     return { plan, planToken: this.sign(actor, plan) };
   }
@@ -389,47 +398,47 @@ export class VideoStudioService {
     return this.view(await this.owned(actor, id));
   }
 
-  /** Synthesize crisp native Vietnamese teacher speech (MP3) for live browser preview; zero AI credit cost. */
-  async synthesizePreviewSpeech(rawText: string): Promise<Buffer> {
-    const cleaned = String(rawText || '')
+  /** Synthesize preview speech using the EXACT SAME offline neural Vietnamese voice from video-studio-worker (zero credit cost), with native Vietnamese fallback. */
+  async synthesizePreviewSpeech(rawText: string, signal?: AbortSignal): Promise<{ buffer: Buffer; contentType: string }> {
+    const raw = String(rawText || '').trim().slice(0, 1800);
+    if (!raw) {
+      throw new DomainException('Nội dung đọc trống.', ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST);
+    }
+    // 1. Primary: Exact same offline neural Vietnamese voice (piper-vais1000-vi-int8) as MP4 export
+    if (this.worker.configured()) {
+      try {
+        const wav = await this.worker.speech(raw, signal);
+        return { buffer: wav, contentType: 'audio/wav' };
+      } catch {
+        // Fall through to native Vietnamese cloud backup only if worker is temporarily unavailable
+      }
+    }
+    // 2. Backup: Native Vietnamese TTS (never English)
+    const cleaned = raw
       .replace(/\bHC[\s\-\u2011\u2013]*SR0?4\b/gi, 'cảm biến siêu âm HC SR 04')
       .replace(/\bL298N\b/gi, 'mạch cầu H L 298 N')
-      .replace(/\bL293D\b/gi, 'mạch cầu H L 293 D')
-      .replace(/\bDHT\s*(\d+)\b/gi, 'cảm biến DHT $1')
-      .replace(/\bESP\s*32\b/gi, 'ESP 32')
-      .replace(/\bmicro\s*:?\s*bit\b/gi, 'micro bit')
       .replace(/\bGND\b/g, 'chân nối đất')
       .replace(/\bVCC\b/g, 'chân nguồn')
-      .replace(/\bPWM\b/g, 'xung điều khiển')
-      .replace(/\bI2C\b/gi, 'chuẩn I 2 C')
       .replace(/(\d+)\s*Ω/g, '$1 ôm')
-      .replace(/(\d+(?:[.,]\d+)?)\s*°C\b/g, '$1 độ C')
       .replace(/(\d+(?:[.,]\d+)?)\s*V\b/g, '$1 vôn')
-      .replace(/(\d+(?:[.,]\d+)?)\s*cm\b/gi, '$1 xen ti mét')
       .replace(/(\d+)\s*ms\b/gi, '$1 mi li giây')
       .replace(/→/g, ' nối tới ')
       .replace(/·/g, ', ')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 1400);
-    if (!cleaned) {
-      throw new DomainException('Nội dung đọc trống.', ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST);
-    }
     const chunks: string[] = [];
     const sentences = cleaned.split(/(?<=[.!?;,:])\s+/);
     let current = '';
     for (const part of sentences) {
       if (!part) continue;
-      if ((current + ' ' + part).trim().length <= 165) {
-        current = (current + ' ' + part).trim();
-      } else {
+      if ((current + ' ' + part).trim().length <= 165) current = (current + ' ' + part).trim();
+      else {
         if (current) chunks.push(current);
-        if (part.length <= 165) {
-          current = part;
-        } else {
-          const words = part.split(/\s+/);
+        if (part.length <= 165) current = part;
+        else {
           current = '';
-          for (const w of words) {
+          for (const w of part.split(/\s+/)) {
             if ((current + ' ' + w).trim().length <= 165) current = (current + ' ' + w).trim();
             else { if (current) chunks.push(current); current = w; }
           }
@@ -437,13 +446,11 @@ export class VideoStudioService {
       }
     }
     if (current) chunks.push(current);
-
     const endpoints = (q: string) => [
       `https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=tw-ob&ttsspeed=1&q=${q}`,
       `https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=gtx&ttsspeed=0.95&q=${q}`,
       `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=vi&client=gtx&q=${q}`,
     ];
-
     const buffers: Buffer[] = [];
     for (const chunk of chunks.slice(0, 12)) {
       const encoded = encodeURIComponent(chunk);
@@ -456,22 +463,18 @@ export class VideoStudioService {
               'Referer': 'https://translate.google.com/',
               'Accept-Language': 'vi-VN,vi;q=0.9',
             },
-            signal: AbortSignal.timeout(12000),
+            signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000),
           });
           if (res.ok) {
             const buf = Buffer.from(await res.arrayBuffer());
             if (buf.length >= 256) { chunkBuf = buf; break; }
           }
-        } catch {
-          // Try next native Vietnamese TTS endpoint
-        }
+        } catch { /* try next */ }
       }
-      if (!chunkBuf) {
-        throw new DomainException('Chưa tải được giọng đọc tiếng Việt.', ErrorCode.SERVICE_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
-      }
+      if (!chunkBuf) throw new DomainException('Chưa tải được giọng đọc tiếng Việt.', ErrorCode.SERVICE_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
       buffers.push(chunkBuf);
     }
-    return Buffer.concat(buffers);
+    return { buffer: Buffer.concat(buffers), contentType: 'audio/mpeg' };
   }
 
 }

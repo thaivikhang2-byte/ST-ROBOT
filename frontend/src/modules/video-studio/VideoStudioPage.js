@@ -1,7 +1,7 @@
 import { accountService } from '../../services/AccountService.js';
-import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v10';
-import { TOPICS, resolveVideoRequest, createCatalogPlan, validateVideoPlan, getVideoDuration, getVideoTimeline, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v10';
-import { followVideoJob } from './VideoJobPolling.js?v=studio-v10';
+import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v11';
+import { TOPICS, resolveVideoRequest, createCatalogPlan, estimateNarrationSeconds, validateVideoPlan, getVideoDuration, getVideoTimeline, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v11';
+import { followVideoJob } from './VideoJobPolling.js?v=studio-v11';
 
 const node = (tag, text, className) => {
     const element = document.createElement(tag);
@@ -58,7 +58,7 @@ export class VideoStudioPage {
         this.busy = ''; this.scope = ''; this.jobs = []; this.urls = new Set(); this.invalidEditors = new Set();
         this.serviceStatus = { aiAvailable: false, renderAvailable: false }; this.operation = null; this.pollAbort = null;
         this.previewOutdated = false; this.previewIssue = ''; this.planEdited = false;
-        this.voiceEnabled = true; this.spokenScene = -1; this.autoDownloadJobId = null; this.previewAudio = null; this.ttsCache = new Map(); this.ttsAbort = null;
+        this.voiceEnabled = true; this.spokenScene = -1; this.sceneAudioState = 'idle'; this.sceneAudioEndedAt = 0; this.sceneStartedAt = 0; this.sceneStartOffset = 0; this.autoDownloadJobId = null; this.previewAudio = null; this.ttsCache = new Map(); this.ttsAbort = null;
     }
     $(id) { return this.root.querySelector('#' + id); }
     init() {
@@ -98,13 +98,15 @@ export class VideoStudioPage {
     readInput() {
         return { topicId: this.$('studioTopic').value, description: this.$('studioDescription').value.trim(),
             focus: this.$('studioFocus').value,
-            durationSeconds: Number(this.$('studioDuration').value), level: this.$('studioLevel').value, style: this.$('studioStyle').value };
+            level: this.$('studioLevel').value, style: this.$('studioStyle').value };
     }
     current(ticket, signal) { return ticket === this.scope && !signal?.aborted; }
     signedIn() { return Boolean(this.account.user?.id && !this.account.sessionOffline); }
     hasPendingJob() { return Boolean(this.activeJob || this.jobs.some(job => ['submitting', 'queued', 'rendering'].includes(job.status))); }
     stopVoice() {
         this.spokenScene = -1;
+        this.sceneAudioState = 'idle';
+        this.sceneAudioEndedAt = 0;
         this.ttsAbort?.abort();
         this.ttsAbort = null;
         if (this.previewAudio) {
@@ -146,38 +148,93 @@ export class VideoStudioPage {
             .replace(/\s+/g, ' ')
             .trim();
     }
-    speakScene(sceneIndex) {
-        if (!this.voiceEnabled || !this.plan || typeof window === 'undefined') return;
+    startScene(sceneIndex, withinSceneOffset = 0) {
+        if (!this.plan) return;
         const scene = this.plan.scenes[sceneIndex];
-        if (!scene?.narration) return;
         this.stopVoice();
         this.spokenScene = sceneIndex;
-        const text = this.cleanSpeechForPreview(scene.narration);
+        this.sceneStartedAt = performance.now();
+        this.sceneStartOffset = Math.max(0, withinSceneOffset);
+        this.sceneAudioEndedAt = 0;
+        if (!this.voiceEnabled || !scene?.narration || typeof window === 'undefined') {
+            this.sceneAudioState = 'silent';
+            return;
+        }
+        this.speakScene(sceneIndex, withinSceneOffset);
+    }
+    speakScene(sceneIndex, withinSceneOffset = 0) {
+        if (!this.voiceEnabled || !this.plan || typeof window === 'undefined') {
+            this.sceneAudioState = 'silent';
+            return;
+        }
+        const scene = this.plan.scenes[sceneIndex];
+        if (!scene?.narration) {
+            this.sceneAudioState = 'silent';
+            return;
+        }
+        this.sceneAudioState = 'loading';
+        this.spokenScene = sceneIndex;
+        const text = String(scene.narration || '').trim();
+        const markSilent = () => {
+            if (this.spokenScene !== sceneIndex) return;
+            this.sceneStartedAt = performance.now();
+            this.sceneAudioState = 'silent';
+        };
+        const markEnded = () => {
+            if (this.spokenScene !== sceneIndex) return;
+            this.sceneAudioEndedAt = performance.now();
+            this.sceneAudioState = 'ended';
+        };
         const fallbackBrowserVoice = () => {
-            if (!this.playing || !this.voiceEnabled || this.spokenScene !== sceneIndex || !('speechSynthesis' in window)) return;
+            if (!this.playing || !this.voiceEnabled || this.spokenScene !== sceneIndex) return;
+            if (!('speechSynthesis' in window)) { markSilent(); return; }
             try {
                 window.speechSynthesis.cancel();
-                const utterance = new SpeechSynthesisUtterance(text);
                 const viVoice = this.pickVietnameseVoice();
-                if (viVoice) utterance.voice = viVoice;
-                utterance.lang = viVoice?.lang || 'vi-VN';
+                if (!viVoice) { markSilent(); return; } // NEVER read Vietnamese using a non-Vietnamese/English system voice
+                const utterance = new SpeechSynthesisUtterance(this.cleanSpeechForPreview(scene.narration));
+                utterance.voice = viVoice;
+                utterance.lang = viVoice.lang || 'vi-VN';
                 utterance.rate = 0.96;
                 utterance.pitch = 1.0;
+                utterance.onstart = () => {
+                    if (this.spokenScene !== sceneIndex) return;
+                    this.sceneStartedAt = performance.now();
+                    this.sceneAudioState = 'playing';
+                };
+                utterance.onend = () => markEnded();
+                utterance.onerror = () => markSilent();
                 window.speechSynthesis.speak(utterance);
-            } catch { /* Browser speech unavailable. */ }
+            } catch { markSilent(); }
         };
         const playUrl = url => {
             if (!this.playing || !this.voiceEnabled || this.spokenScene !== sceneIndex) return;
             try {
                 const audio = new Audio(url);
+                audio.playbackRate = 1.0; // Natural Vietnamese speed — timeline adapts to voice, never rushes or cuts off!
                 this.previewAudio = audio;
                 audio.addEventListener('loadedmetadata', () => {
-                    if (Number.isFinite(audio.duration) && scene.durationSeconds > 1 && audio.duration > scene.durationSeconds - 0.3) {
-                        audio.playbackRate = Math.min(1.18, Math.max(1.0, audio.duration / (scene.durationSeconds - 0.3)));
+                    if (this.previewAudio !== audio || this.spokenScene !== sceneIndex) return;
+                    if (withinSceneOffset > 0.2 && Number.isFinite(audio.duration) && audio.duration > 0.5) {
+                        const frac = Math.min(0.95, withinSceneOffset / Math.max(1, scene.durationSeconds));
+                        try { audio.currentTime = frac * audio.duration; } catch {}
                     }
+                }, { once: true });
+                audio.addEventListener('playing', () => {
+                    if (this.previewAudio !== audio || this.spokenScene !== sceneIndex) return;
+                    this.sceneAudioState = 'playing';
+                }, { once: true });
+                audio.addEventListener('ended', () => {
+                    if (this.previewAudio !== audio || this.spokenScene !== sceneIndex) return;
+                    markEnded();
+                }, { once: true });
+                audio.addEventListener('error', () => {
+                    if (this.previewAudio !== audio || this.spokenScene !== sceneIndex) return;
+                    fallbackBrowserVoice();
                 }, { once: true });
                 audio.play().catch(() => fallbackBrowserVoice());
                 this.prefetchSceneVoice(sceneIndex + 1);
+                this.prefetchSceneVoice(sceneIndex + 2);
             } catch { fallbackBrowserVoice(); }
         };
         if (this.ttsCache.has(text)) {
@@ -204,7 +261,7 @@ export class VideoStudioPage {
         if (!this.voiceEnabled || !this.plan || !this.signedIn() || typeof this.client.tts !== 'function') return;
         const scene = this.plan.scenes[sceneIndex];
         if (!scene?.narration) return;
-        const text = this.cleanSpeechForPreview(scene.narration);
+        const text = String(scene.narration || '').trim();
         if (!text || this.ttsCache.has(text)) return;
         void this.client.tts(text, this.scopeAbort?.signal).then(blob => {
             if (!blob || this.ttsCache.has(text)) return;
@@ -226,8 +283,17 @@ export class VideoStudioPage {
             btn.setAttribute('aria-pressed', String(this.voiceEnabled));
             btn.textContent = this.voiceEnabled ? '🔊 Có tiếng' : '🔇 Tắt tiếng';
         }
-        if (!this.voiceEnabled) this.stopVoice();
-        else if (this.playing) this.speakScene(this.currentSceneIndex(this.position));
+        if (!this.voiceEnabled) {
+            const idx = this.spokenScene >= 0 ? this.spokenScene : this.currentSceneIndex(this.position);
+            const entry = this.plan ? getVideoTimeline(this.plan)[idx] : null;
+            const within = entry ? Math.max(0, this.position - entry.startSeconds) : 0;
+            this.stopVoice();
+            if (this.playing) { this.spokenScene = idx; this.sceneStartOffset = within; this.sceneStartedAt = performance.now(); this.sceneAudioState = 'silent'; }
+        } else if (this.playing) {
+            const idx = this.currentSceneIndex(this.position);
+            const entry = getVideoTimeline(this.plan)[idx];
+            this.startScene(idx, entry ? Math.max(0, this.position - entry.startSeconds) : 0);
+        }
     }
     renderAccount() {
         const next = JSON.stringify([this.account.user?.id || null, this.account.sessionVersion, Boolean(this.account.sessionOffline)]);
@@ -282,9 +348,8 @@ export class VideoStudioPage {
         this.$('studioDescription').value = this.plan.description || '';
         this.$('studioTopic').value = this.plan.topicId; this.$('studioLevel').value = this.plan.level; this.$('studioStyle').value = this.plan.style;
         if (edited || restoreInput) this.$('studioFocus').value = this.plan.focus || 'overview';
-        if ([30, 60, 90].includes(this.plan.durationSeconds)) this.$('studioDuration').value = String(this.plan.durationSeconds);
         this.$('studioPlanTitle').textContent = this.plan.title;
-        this.$('studioPlanSummary').textContent = `${this.plan.scenes.length} cảnh · ${Math.round(this.plan.durationSeconds)} giây · Bấm Phát để xem có giọng đọc`;
+        this.$('studioPlanSummary').textContent = `${this.plan.scenes.length} cảnh · ${clock(this.plan.durationSeconds)} (tự cân đối theo lời giảng) · Bấm Phát để xem có giọng đọc`;
         this.$('studioSeek').max = String(getVideoDuration(this.plan));
         this.$('studioScenes').replaceChildren();
         for (const [index, scene] of this.plan.scenes.entries()) {
@@ -297,10 +362,16 @@ export class VideoStudioPage {
             const hint = node('p', 'Chỉnh lời giảng trực tiếp tại đây, bản xem trước và MP4 sẽ cập nhật theo.', 'studio-hint');
             text.addEventListener('input', () => {
                 const candidate = copy(this.plan); candidate.scenes[index].narration = text.value;
+                candidate.scenes[index].durationSeconds = estimateNarrationSeconds(text.value, 6);
+                candidate.durationSeconds = Math.round(candidate.scenes.reduce((sum, s) => sum + s.durationSeconds, 0) * 10) / 10;
                 delete candidate.scenes[index].narrationSeconds;
                 try {
                     this.plan = validateVideoPlan(candidate); this.planEdited = true; this.planRevision++; this.invalidEditors.delete(index); text.removeAttribute('aria-invalid');
-                    hint.textContent = 'Đã cập nhật lời giảng.'; this.draw();
+                    this.$('studioSeek').max = String(getVideoDuration(this.plan));
+                    this.$('studioPlanSummary').textContent = `${this.plan.scenes.length} cảnh · ${clock(this.plan.durationSeconds)} (tự cân đối theo lời giảng) · Bấm Phát để xem có giọng đọc`;
+                    const durBadge = summary.querySelector('.studio-scene-duration');
+                    if (durBadge) durBadge.textContent = `${Math.round(this.plan.scenes[index].durationSeconds)} giây`;
+                    hint.textContent = 'Đã cập nhật lời giảng và tự cân đối thời lượng cảnh.'; this.draw();
                 } catch (error) { this.invalidEditors.add(index); text.setAttribute('aria-invalid', 'true'); hint.textContent = error.message; }
                 this.controls();
             });
@@ -322,18 +393,54 @@ export class VideoStudioPage {
     }
     play() {
         if (!this.plan || this.busy) return;
-        if (this.position >= this.plan.durationSeconds) this.position = 0;
-        this.playing = true; const began = performance.now(), offset = this.position;
+        const totalDuration = getVideoDuration(this.plan);
+        if (this.position >= totalDuration - 0.05) this.position = 0;
+        this.playing = true;
         this.$('studioPlay').textContent = 'Ⅱ Dừng'; this.$('studioPlay').setAttribute('aria-label', 'Dừng bản xem trước');
+        const initialTimeline = getVideoTimeline(this.plan);
         const initialScene = this.currentSceneIndex(this.position);
-        this.speakScene(initialScene);
-        const update = time => {
-            if (!this.playing) return;
-            this.position = Math.min(this.plan.durationSeconds, offset + (time - began) / 1000);
+        const initialEntry = initialTimeline[initialScene];
+        this.startScene(initialScene, initialEntry ? Math.max(0, this.position - initialEntry.startSeconds) : 0);
+        const update = now => {
+            if (!this.playing || !this.plan) return;
+            const timeline = getVideoTimeline(this.plan);
+            const idx = Math.max(0, Math.min(timeline.length - 1, this.spokenScene >= 0 ? this.spokenScene : 0));
+            const entry = timeline[idx];
+            const sceneDur = Math.max(0.5, entry.endSeconds - entry.startSeconds);
+            const advanceNext = () => {
+                if (idx + 1 < timeline.length) {
+                    this.position = timeline[idx + 1].startSeconds;
+                    this.startScene(idx + 1, 0);
+                    this.draw();
+                    this.frame = requestAnimationFrame(update);
+                } else {
+                    this.position = getVideoDuration(this.plan);
+                    this.draw();
+                    this.pause();
+                }
+            };
+            if (this.sceneAudioState === 'loading') {
+                // Hold cleanly at scene start while neural voice loads — never race ahead and cut off!
+                this.position = entry.startSeconds + Math.min(sceneDur * 0.15, this.sceneStartOffset);
+            } else if (this.sceneAudioState === 'playing') {
+                const audio = this.previewAudio;
+                if (audio && Number.isFinite(audio.duration) && audio.duration > 0) {
+                    const frac = Math.min(0.985, audio.currentTime / audio.duration);
+                    this.position = entry.startSeconds + frac * sceneDur;
+                } else {
+                    const elapsed = this.sceneStartOffset + (now - this.sceneStartedAt) / 1000;
+                    this.position = entry.startSeconds + Math.min(sceneDur * 0.96, elapsed);
+                }
+            } else if (this.sceneAudioState === 'ended') {
+                this.position = Math.max(entry.startSeconds, entry.endSeconds - 0.01);
+                if (now - this.sceneAudioEndedAt >= 350) { advanceNext(); return; }
+            } else {
+                const elapsed = this.sceneStartOffset + (now - this.sceneStartedAt) / 1000;
+                if (elapsed >= sceneDur) { advanceNext(); return; }
+                this.position = entry.startSeconds + elapsed;
+            }
             this.draw();
-            const sceneIdx = this.currentSceneIndex(this.position);
-            if (sceneIdx !== this.spokenScene) this.speakScene(sceneIdx);
-            if (this.position >= this.plan.durationSeconds) this.pause(); else this.frame = requestAnimationFrame(update);
+            this.frame = requestAnimationFrame(update);
         };
         this.frame = requestAnimationFrame(update);
     }

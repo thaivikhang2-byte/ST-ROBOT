@@ -81,12 +81,12 @@ export function videoPlanOutputSchema(plan: VideoStudioPlan) {
         code: { type: 'string', maxLength: 4500 },
         wiring: { type: 'array', maxItems: 12, items: { type: 'object', additionalProperties: false,
           required: ['from', 'to'], properties: { from: { type: 'string', maxLength: 60 }, to: { type: 'string', maxLength: 60 } } } },
-        scenes: { type: 'array', minItems: 3, maxItems: 8,
+        scenes: { type: 'array', minItems: 3, maxItems: 10,
           items: { type: 'object', additionalProperties: false, required: ['id', 'kind', 'title', 'narration', 'bullets'], properties: {
             id: { type: 'string', maxLength: 40 },
             kind: { type: 'string', enum: ['story', 'circuit', 'code', 'experiment', 'intro', 'recap'] },
             title: { type: 'string', maxLength: 140 },
-            narration: { type: 'string', maxLength: 600 },
+            narration: { type: 'string', maxLength: 900 },
             bullets: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', maxLength: 130 } },
             visualItems: { type: 'array', maxItems: 4, items: { type: 'object', additionalProperties: false,
               required: ['heading', 'detail'], properties: { heading: { type: 'string', maxLength: 80 }, detail: { type: 'string', maxLength: 180 } } } },
@@ -103,7 +103,7 @@ export function videoPlanOutputSchema(plan: VideoStudioPlan) {
       scenes: { type: 'array', minItems: plan.scenes.length, maxItems: plan.scenes.length,
         items: { type: 'object', additionalProperties: false, required: ['id', 'title', 'narration', 'bullets'], properties: {
           id: { type: 'string', enum: plan.scenes.map(scene => scene.id) }, title: { type: 'string', maxLength: 140 },
-          narration: { type: 'string', maxLength: 600 },
+          narration: { type: 'string', maxLength: 900 },
           bullets: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', maxLength: 130 } },
         } },
       },

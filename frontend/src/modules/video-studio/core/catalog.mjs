@@ -190,12 +190,25 @@ function resolveTopic(selected, clauses, { allowCustom = false, description = ''
 }
 
 /** Resolve request. In AI mode with a user prompt, AI freely designs the video per the user prompt. */
+/** Estimate natural Vietnamese narration duration (seconds) so speech never gets cut off. */
+export function estimateNarrationSeconds(narration, minSeconds = 6) {
+    const clean = String(narration || '').trim();
+    if (!clean) return Math.max(4, minSeconds);
+    const words = clean.split(/\s+/).filter(Boolean).length;
+    const pauses = (clean.match(/[,.;:!?]/g) || []).length;
+    const estimated = words / 2.55 + pauses * 0.22 + 1.4;
+    return Math.round(Math.max(minSeconds, Math.min(55, estimated)) * 10) / 10;
+}
+
 export function resolveVideoRequest(input) {
     if (!record(input)) fail('VIDEO_REQUEST_INVALID', 'Thông tin tạo video chưa hợp lệ.');
     const selected = getTopic(input.topicId);
-    const durationSeconds = input.durationSeconds ?? 60;
+    const rawDuration = input.durationSeconds;
+    const durationSeconds = rawDuration === undefined || rawDuration === null || rawDuration === '' || rawDuration === 'auto'
+        ? null : Number(rawDuration);
     const level = input.level ?? 'beginner', style = input.style ?? 'guided';
-    if (![30, 60, 90].includes(durationSeconds) || !['beginner', 'intermediate'].includes(level)
+    if ((durationSeconds !== null && (!Number.isFinite(durationSeconds) || durationSeconds < 15 || durationSeconds > 300))
+        || !['beginner', 'intermediate'].includes(level)
         || !['guided', 'concise'].includes(style)) fail('VIDEO_REQUEST_INVALID', 'Kiểm tra thời lượng, trình độ và cách trình bày.');
     const description = input.description === undefined ? '' : text(input.description, 1000, 'Mô tả', 0);
     const allowCustom = Boolean(input.allowCustom || input.mode === 'ai');
@@ -374,32 +387,16 @@ function focusedScenes(topic, request) {
 export function createCatalogPlan(input) {
     const request = assertStemRequest(input), topic = getTopic(request.topicId);
     const templates = focusedScenes(topic, request);
-    const combinedFocus = request.focus.includes('-');
-    const weights = templates.map((scene, i) => request.focus === 'overview' ? [0.13, 0.23, 0.27, 0.2, 0.17][i]
-        : request.focus === 'code' || combinedFocus || templates.length === 3 ? 1 / templates.length
-            : i === 0 || i === templates.length - 1 ? 0.08 : 0.84 / (templates.length - 2));
-    let used = 0;
     const scenes = templates.map((scene, index) => {
-        const durationSeconds = index === templates.length - 1 ? request.durationSeconds - used
-            : Math.max(1, Math.round(request.durationSeconds * weights[index] * 10) / 10);
-        used += durationSeconds;
-        let narration = request.style === 'concise' ? scene.bullets.join('. ') + '.' : scene.narration;
-        // A short clip uses the first complete sentence(s), never an arbitrary cut through a fact.
-        if (request.durationSeconds === 30 && request.style !== 'concise') {
-            const sentences = narration.split(/(?<=[.!?])\s+/u);
-            const budget = Math.max(14, Math.floor(durationSeconds * 3.5));
-            narration = sentences[0].trim();
-            for (const sentence of sentences.slice(1)) {
-                if ((narration + sentence).split(/\s+/).length > budget) break;
-                narration += ' ' + sentence.trim();
-            }
-        }
+        const narration = request.style === 'concise' ? scene.bullets.join('. ') + '.' : scene.narration;
+        const durationSeconds = estimateNarrationSeconds(narration, 6);
         return { ...scene, id: `scene-${index + 1}`, narration, durationSeconds,
             ...(scene.kind === 'code' ? { code: topic.code } : {}) };
     });
+    const totalDuration = Math.round(scenes.reduce((sum, scene) => sum + scene.durationSeconds, 0) * 10) / 10;
     return validateVideoPlan({ version: 1, topicId: topic.id,
         title: request.focus === 'overview' ? topic.title : `${focusLabels[request.focus]} · ${topic.title}`,
-        language: 'vi', durationSeconds: request.durationSeconds, level: request.level, style: request.style,
+        language: 'vi', durationSeconds: totalDuration, level: request.level, style: request.style,
         focus: request.focus, focusPolicy: 'exclusive-v1', description: request.description, origin: 'catalog',
         ...(request.isCustom ? { custom: true } : {}), scenes, references: topic.references });
 }
@@ -431,7 +428,7 @@ export function validateVideoPlan(value) {
     if (value.language !== 'vi' || !['beginner', 'intermediate'].includes(value.level)
         || !['guided', 'concise'].includes(value.style) || !['catalog', 'ai'].includes(value.origin))
         fail('VIDEO_PLAN_INVALID', 'Ngôn ngữ hoặc cấu hình kịch bản chưa hợp lệ.');
-    if (!Array.isArray(value.scenes) || value.scenes.length < 3 || value.scenes.length > 8)
+    if (!Array.isArray(value.scenes) || value.scenes.length < 3 || value.scenes.length > 10)
         fail('VIDEO_PLAN_INVALID', 'Kịch bản cần từ 3 đến 8 cảnh.');
     const focus = value.focus ?? 'overview';
     if (!VALID_FOCUSES.includes(focus)) fail('VIDEO_PLAN_INVALID', 'Trọng tâm kịch bản chưa hợp lệ.');
@@ -512,8 +509,8 @@ export function validateVideoPlan(value) {
         }
     }
     const actual = scenes.reduce((sum, scene) => sum + scene.durationSeconds, 0);
-    if (!Number.isFinite(value.durationSeconds) || value.durationSeconds < 10 || value.durationSeconds > 180
-        || Math.abs(actual - value.durationSeconds) > 0.1) fail('VIDEO_PLAN_INVALID', 'Tổng thời lượng cần khớp các cảnh và không vượt 180 giây.');
+    if (!Number.isFinite(value.durationSeconds) || value.durationSeconds < 8 || value.durationSeconds > 300
+        || Math.abs(actual - value.durationSeconds) > 0.2) fail('VIDEO_PLAN_INVALID', 'Tổng thời lượng cần khớp các cảnh và không vượt 300 giây.');
     if (!Array.isArray(value.references) || value.references.length > 6) fail('VIDEO_PLAN_INVALID', 'Nguồn tham khảo chưa hợp lệ.');
     // References are reviewed lesson metadata, not URLs supplied by a model.
     for (const reference of value.references) {
