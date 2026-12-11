@@ -39,7 +39,7 @@ export class CompatibleAdapter implements AiAdapter {
     return {
       model,
       messages,
-      max_completion_tokens: dto.maxOutputTokens ?? 1024,
+      max_completion_tokens: Math.min(16384, Math.max(dto.maxOutputTokens ?? 1024, 4096)),
       ...(dto.temperature !== undefined ? { temperature: dto.temperature } : {}),
       ...(dto.tools?.length
         ? {

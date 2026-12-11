@@ -42,7 +42,7 @@ describe('Video output budget and declared JSON schema', () => {
   const plan = (seconds: number, count: number) => ({ durationSeconds: seconds,
     scenes: Array.from({ length: count }, (_, i) => ({ id: `scene-${i}` })) }) as VideoStudioPlan;
   it('reserves more room for a 90-second plan and more scenes, capped at the model limit', () => {
-    expect(videoPlanOutputBudget(plan(90, 6), 8000)).toBe(4200);
+    expect(videoPlanOutputBudget(plan(90, 6), 8000)).toBe(8000);
     expect(videoPlanOutputBudget(plan(90, 3), 8000)).toBeGreaterThan(videoPlanOutputBudget(plan(60, 3), 8000));
     expect(videoPlanOutputBudget(plan(90, 6), 1200)).toBe(1200);
     expect(videoPlanOutputBudget(plan(30, 3), 8000)).toBeGreaterThanOrEqual(1800);

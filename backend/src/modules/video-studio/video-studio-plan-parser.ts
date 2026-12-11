@@ -17,9 +17,9 @@ const candidate = (value: unknown): value is Record<string, unknown> => record(v
 
 /** A larger lesson needs room for its scene text and JSON framing, not another paid request. */
 export function videoPlanOutputBudget(plan: Pick<VideoStudioPlan, 'durationSeconds' | 'scenes' | 'custom'>, modelLimit: number) {
-  const base = plan.custom ? 2000 : 1200;
-  const cap = plan.custom ? 5200 : 4200;
-  const requested = Math.max(1800, Math.min(cap, Math.ceil(base + plan.durationSeconds * 20 + plan.scenes.length * 200)));
+  const base = plan.custom ? 6000 : 2000;
+  const cap = plan.custom ? 14000 : 10000;
+  const requested = Math.max(2000, Math.min(cap, Math.ceil(base + plan.durationSeconds * 40 + plan.scenes.length * 400)));
   return Math.max(1, Math.min(requested, Number.isFinite(modelLimit) ? Math.floor(modelLimit) : requested));
 }
 
