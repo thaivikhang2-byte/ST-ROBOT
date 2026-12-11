@@ -1,6 +1,6 @@
 import { accountService } from '../../services/AccountService.js';
-import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v14';
-import { TOPICS, resolveVideoRequest, createCatalogPlan, estimateNarrationSeconds, validateVideoPlan, getVideoDuration, getVideoTimeline, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v14';
+import { VideoStudioClient, videoStudioErrorMessage } from './VideoStudioClient.js?v=studio-v17';
+import { TOPICS, resolveVideoRequest, createCatalogPlan, estimateNarrationSeconds, validateVideoPlan, getVideoDuration, getVideoTimeline, getCaptionCues, renderVideoFrame } from './core/index.mjs?v=studio-v17';
 import { followVideoJob } from './VideoJobPolling.js?v=studio-v11';
 
 const node = (tag, text, className) => {
@@ -58,7 +58,7 @@ export class VideoStudioPage {
         this.busy = ''; this.scope = ''; this.jobs = []; this.urls = new Set(); this.invalidEditors = new Set();
         this.serviceStatus = { aiAvailable: false, renderAvailable: false }; this.operation = null; this.pollAbort = null;
         this.previewOutdated = false; this.previewIssue = ''; this.planEdited = false;
-        this.voiceEnabled = true; this.spokenScene = -1; this.sceneAudioState = 'idle'; this.sceneAudioEndedAt = 0; this.sceneStartedAt = 0; this.sceneStartOffset = 0; this.autoDownloadJobId = null; this.previewAudio = null; this.ttsCache = new Map(); this.ttsAbort = null;
+        this.voiceEnabled = true; this.spokenScene = -1; this.sceneAudioState = 'idle'; this.sceneAudioEndedAt = 0; this.sceneStartedAt = 0; this.sceneStartOffset = 0; this.autoDownloadJobId = null; this.previewAudio = null; this.ttsCache = new Map(); this.ttsInFlight = new Map(); this.ttsAbort = null; this.loadingFallbackTimer = null;
     }
     $(id) { return this.root.querySelector('#' + id); }
     init() {
@@ -111,6 +111,7 @@ export class VideoStudioPage {
         this.spokenScene = -1;
         this.sceneAudioState = 'idle';
         this.sceneAudioEndedAt = 0;
+        if (this.loadingFallbackTimer) { clearTimeout(this.loadingFallbackTimer); this.loadingFallbackTimer = null; }
         this.ttsAbort?.abort();
         this.ttsAbort = null;
         if (this.previewAudio) {
@@ -191,11 +192,13 @@ export class VideoStudioPage {
         };
         const fallbackBrowserVoice = () => {
             if (!this.playing || !this.voiceEnabled || this.spokenScene !== sceneIndex) return;
-            if (!('speechSynthesis' in window)) { markSilent(); return; }
+            // Always unlock timeline immediately so Chrome speechSynthesis can NEVER freeze preview at 0:00
+            markSilent();
+            if (!('speechSynthesis' in window)) return;
             try {
                 window.speechSynthesis.cancel();
                 const viVoice = this.pickVietnameseVoice();
-                if (!viVoice) { markSilent(); return; } // NEVER read Vietnamese using a non-Vietnamese/English system voice
+                if (!viVoice) return; // NEVER read Vietnamese using a non-Vietnamese/English system voice
                 const utterance = new SpeechSynthesisUtterance(this.cleanSpeechForPreview(scene.narration));
                 utterance.voice = viVoice;
                 utterance.lang = viVoice.lang || 'vi-VN';
@@ -209,7 +212,7 @@ export class VideoStudioPage {
                 utterance.onend = () => markEnded();
                 utterance.onerror = () => markSilent();
                 window.speechSynthesis.speak(utterance);
-            } catch { markSilent(); }
+            } catch { /* already unlocked via markSilent */ }
         };
         const playUrl = url => {
             if (!this.playing || !this.voiceEnabled || this.spokenScene !== sceneIndex) return;
@@ -246,33 +249,51 @@ export class VideoStudioPage {
             return;
         }
         if (this.signedIn() && typeof this.client.tts === 'function') {
-            const ctrl = new AbortController();
-            this.ttsAbort = ctrl;
-            void this.client.tts(text, ctrl.signal).then(blob => {
-                if (!blob || ctrl.signal.aborted) return;
-                const url = URL.createObjectURL(blob);
-                this.urls.add(url);
-                this.ttsCache.set(text, url);
-                playUrl(url);
+            if (this.loadingFallbackTimer) clearTimeout(this.loadingFallbackTimer);
+            this.loadingFallbackTimer = setTimeout(() => {
+                this.loadingFallbackTimer = null;
+                if (this.playing && this.spokenScene === sceneIndex && this.sceneAudioState === 'loading') {
+                    fallbackBrowserVoice();
+                }
+            }, 3500);
+            void this.fetchTtsUrl(text).then(url => {
+                if (this.loadingFallbackTimer) { clearTimeout(this.loadingFallbackTimer); this.loadingFallbackTimer = null; }
+                if (!this.playing || !this.voiceEnabled || this.spokenScene !== sceneIndex) return;
+                if (url) playUrl(url);
+                else fallbackBrowserVoice();
             }).catch(() => {
-                if (!ctrl.signal.aborted) fallbackBrowserVoice();
+                if (this.loadingFallbackTimer) { clearTimeout(this.loadingFallbackTimer); this.loadingFallbackTimer = null; }
+                if (this.playing && this.spokenScene === sceneIndex) fallbackBrowserVoice();
             });
             return;
         }
         fallbackBrowserVoice();
+    }
+    fetchTtsUrl(text) {
+        if (!text) return Promise.resolve(null);
+        if (this.ttsCache.has(text)) return Promise.resolve(this.ttsCache.get(text));
+        if (this.ttsInFlight.has(text)) return this.ttsInFlight.get(text);
+        if (!this.signedIn() || typeof this.client.tts !== 'function') return Promise.resolve(null);
+        const promise = this.client.tts(text, this.scopeAbort?.signal).then(blob => {
+            if (!blob) return null;
+            if (this.ttsCache.has(text)) return this.ttsCache.get(text);
+            const url = URL.createObjectURL(blob);
+            this.urls.add(url);
+            this.ttsCache.set(text, url);
+            return url;
+        }).catch(() => null).finally(() => {
+            this.ttsInFlight.delete(text);
+        });
+        this.ttsInFlight.set(text, promise);
+        return promise;
     }
     prefetchSceneVoice(sceneIndex) {
         if (!this.voiceEnabled || !this.plan || !this.signedIn() || typeof this.client.tts !== 'function') return;
         const scene = this.plan.scenes[sceneIndex];
         if (!scene?.narration) return;
         const text = String(scene.narration || '').trim();
-        if (!text || this.ttsCache.has(text)) return;
-        void this.client.tts(text, this.scopeAbort?.signal).then(blob => {
-            if (!blob || this.ttsCache.has(text)) return;
-            const url = URL.createObjectURL(blob);
-            this.urls.add(url);
-            this.ttsCache.set(text, url);
-        }).catch(() => {});
+        if (!text || this.ttsCache.has(text) || this.ttsInFlight.has(text)) return;
+        void this.fetchTtsUrl(text);
     }
     currentSceneIndex(timeSeconds) {
         if (!this.plan) return 0;
@@ -402,6 +423,8 @@ export class VideoStudioPage {
         const initialScene = this.currentSceneIndex(this.position);
         const initialEntry = initialTimeline[initialScene];
         this.startScene(initialScene, initialEntry ? Math.max(0, this.position - initialEntry.startSeconds) : 0);
+        let lastDrawAt = 0;
+        let lastDrawnPos = -1;
         const update = now => {
             if (!this.playing || !this.plan) return;
             const timeline = getVideoTimeline(this.plan);
@@ -412,6 +435,7 @@ export class VideoStudioPage {
                 if (idx + 1 < timeline.length) {
                     this.position = timeline[idx + 1].startSeconds;
                     this.startScene(idx + 1, 0);
+                    lastDrawAt = now; lastDrawnPos = this.position;
                     this.draw();
                     this.frame = requestAnimationFrame(update);
                 } else {
@@ -421,7 +445,7 @@ export class VideoStudioPage {
                 }
             };
             if (this.sceneAudioState === 'loading') {
-                // Hold cleanly at scene start while neural voice loads — never race ahead and cut off!
+                // Hold cleanly at scene start while voice loads — avoid redrawing 60fps while static!
                 this.position = entry.startSeconds + Math.min(sceneDur * 0.15, this.sceneStartOffset);
             } else if (this.sceneAudioState === 'playing') {
                 const audio = this.previewAudio;
@@ -440,7 +464,11 @@ export class VideoStudioPage {
                 if (elapsed >= sceneDur) { advanceNext(); return; }
                 this.position = entry.startSeconds + elapsed;
             }
-            this.draw();
+            if (Math.abs(this.position - lastDrawnPos) > 0.02 && now - lastDrawAt >= 66) {
+                lastDrawAt = now;
+                lastDrawnPos = this.position;
+                this.draw();
+            }
             this.frame = requestAnimationFrame(update);
         };
         this.frame = requestAnimationFrame(update);
@@ -493,7 +521,7 @@ export class VideoStudioPage {
         setTimeout(() => { if (this.urls.delete(url)) URL.revokeObjectURL(url); }, 1500);
     }
     revokeUrls() {
-        for (const url of this.urls) URL.revokeObjectURL(url); this.urls.clear();
+        for (const url of this.urls) URL.revokeObjectURL(url); this.urls.clear(); this.ttsCache.clear(); this.ttsInFlight.clear();
     }
     async importProject() {
         const file = this.$('studioImport').files?.[0]; this.$('studioImport').value = '';

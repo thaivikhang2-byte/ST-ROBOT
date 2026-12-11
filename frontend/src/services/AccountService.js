@@ -749,7 +749,7 @@ export class AccountService {
                 const response = await step(async () => {
                     const received = await this.fetchImpl(endpoint.href, {
                         method, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
-                        headers: { Accept: expectedType, Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+                        headers: { Accept: expectedType.toLowerCase().startsWith('audio/') ? 'audio/mpeg, audio/wav, audio/*' : expectedType, Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
                         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
                     });
                     if (controller.signal.aborted || !current()) dropBody(received);
@@ -780,7 +780,8 @@ export class AccountService {
                 }
                 const type = response.headers?.get('content-type')?.split(';')[0].trim().toLowerCase();
                 const declared = response.headers?.get('content-length');
-                if (type !== expectedType.toLowerCase() || !response.body || typeof response.body.getReader !== 'function'
+                const typeOk = expectedType.toLowerCase().startsWith('audio/') ? Boolean(type && type.startsWith('audio/')) : type === expectedType.toLowerCase();
+                if (!typeOk || !response.body || typeof response.body.getReader !== 'function'
                     || declared != null && (!/^\d+$/.test(declared) || !Number.isSafeInteger(Number(declared)))) {
                     dropBody(response);
                     throw new AccountError('Máy chủ trả về định dạng video không hợp lệ.', response.status, 'INVALID_RESPONSE');

@@ -398,25 +398,16 @@ export class VideoStudioService {
     return this.view(await this.owned(actor, id));
   }
 
-  /** Synthesize preview speech using the EXACT SAME offline neural Vietnamese voice from video-studio-worker (zero credit cost), with native Vietnamese fallback. */
+  /** Synthesize instant preview speech (<1s native Vietnamese TTS) so Render Free never stalls at 0:00, falling back to offline Piper neural voice if needed. MP4 export still uses Piper offline voice. */
   async synthesizePreviewSpeech(rawText: string, signal?: AbortSignal): Promise<{ buffer: Buffer; contentType: string }> {
     const raw = String(rawText || '').trim().slice(0, 1800);
     if (!raw) {
       throw new DomainException('Nội dung đọc trống.', ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST);
     }
-    // 1. Primary: Exact same offline neural Vietnamese voice (piper-vais1000-vi-int8) as MP4 export
-    if (this.worker.configured()) {
-      try {
-        const wav = await this.worker.speech(raw, signal);
-        return { buffer: wav, contentType: 'audio/wav' };
-      } catch {
-        // Fall through to native Vietnamese cloud backup only if worker is temporarily unavailable
-      }
-    }
-    // 2. Backup: Native Vietnamese TTS (never English)
+    // 1. Primary for live preview: Fast native Vietnamese TTS (<1s, zero CPU load on Render Free worker)
     const cleaned = raw
       .replace(/\bHC[\s\-\u2011\u2013]*SR0?4\b/gi, 'cảm biến siêu âm HC SR 04')
-      .replace(/\bL298N\b/gi, 'mạch cầu H L 298 N')
+      .replace(/\bL298N\b/g, 'mạch cầu H L 298 N')
       .replace(/\bGND\b/g, 'chân nối đất')
       .replace(/\bVCC\b/g, 'chân nguồn')
       .replace(/(\d+)\s*Ω/g, '$1 ôm')
@@ -451,30 +442,47 @@ export class VideoStudioService {
       `https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=gtx&ttsspeed=0.95&q=${q}`,
       `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=vi&client=gtx&q=${q}`,
     ];
-    const buffers: Buffer[] = [];
-    for (const chunk of chunks.slice(0, 12)) {
-      const encoded = encodeURIComponent(chunk);
-      let chunkBuf: Buffer | null = null;
-      for (const url of endpoints(encoded)) {
-        try {
-          const res = await fetch(url, {
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-              'Referer': 'https://translate.google.com/',
-              'Accept-Language': 'vi-VN,vi;q=0.9',
-            },
-            signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000),
-          });
-          if (res.ok) {
-            const buf = Buffer.from(await res.arrayBuffer());
-            if (buf.length >= 256) { chunkBuf = buf; break; }
-          }
-        } catch { /* try next */ }
+    try {
+      const buffers: Buffer[] = [];
+      let ok = true;
+      for (const chunk of chunks.slice(0, 12)) {
+        const encoded = encodeURIComponent(chunk);
+        let chunkBuf: Buffer | null = null;
+        for (const url of endpoints(encoded)) {
+          try {
+            const res = await fetch(url, {
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+                'Referer': 'https://translate.google.com/',
+                'Accept-Language': 'vi-VN,vi;q=0.9',
+              },
+              signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000),
+            });
+            if (res.ok) {
+              const buf = Buffer.from(await res.arrayBuffer());
+              if (buf.length >= 256) { chunkBuf = buf; break; }
+            }
+          } catch { /* try next */ }
+        }
+        if (!chunkBuf) { ok = false; break; }
+        buffers.push(chunkBuf);
       }
-      if (!chunkBuf) throw new DomainException('Chưa tải được giọng đọc tiếng Việt.', ErrorCode.SERVICE_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
-      buffers.push(chunkBuf);
+      if (ok && buffers.length > 0) {
+        return { buffer: Buffer.concat(buffers), contentType: 'audio/mpeg' };
+      }
+    } catch {
+      // Fall through to offline Piper worker backup
     }
-    return { buffer: Buffer.concat(buffers), contentType: 'audio/mpeg' };
+    // 2. Fallback: Offline neural Vietnamese voice (piper-vais1000-vi-int8) on video-studio-worker
+    if (this.worker.configured()) {
+      try {
+        const wav = await this.worker.speech(raw, signal);
+        return { buffer: wav, contentType: 'audio/wav' };
+      } catch {
+        // Fall through to unavailable error
+      }
+    }
+    throw new DomainException('Chưa tải được giọng đọc tiếng Việt.', ErrorCode.SERVICE_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
   }
 
 }
