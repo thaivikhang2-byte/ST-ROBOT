@@ -177,8 +177,8 @@ export class VideoStudioService {
       throw invalid('Tên video AI chưa hợp lệ. Bản xem trước trước đó vẫn được giữ.');
     const rewritten = (data as { scenes?: unknown })?.scenes;
     if (customMode) {
-      if (!Array.isArray(rewritten) || rewritten.length < 3 || rewritten.length > 8)
-        throw invalid('AI cần trả về từ 3 đến 8 cảnh cho bài học theo yêu cầu.');
+      if (!Array.isArray(rewritten) || rewritten.length < 1 || rewritten.length > 12)
+        throw invalid('AI cần trả về từ 1 đến 12 cảnh cho bài học theo yêu cầu.');
       const rawBoard = typeof (data as { board?: unknown }).board === 'string' && (data as { board: string }).board.trim()
         ? (data as { board: string }).board.trim().slice(0, 80) : undefined;
       const sceneCodeFallback = rewritten.find(row => row && typeof row === 'object' && typeof (row as { code?: unknown }).code === 'string' && (row as { code: string }).code.trim()) as { code?: string; codeFile?: string } | undefined;
@@ -195,7 +195,7 @@ export class VideoStudioService {
           && typeof (item as { from?: unknown }).from === 'string' && (item as { from: string }).from.trim()
           && typeof (item as { to?: unknown }).to === 'string' && (item as { to: string }).to.trim()))
         .map(item => ({ from: item.from.trim().slice(0, 60), to: item.to.trim().slice(0, 60) }));
-      const scenes = rewritten.slice(0, 10).map((row, index) => {
+      const scenes = rewritten.slice(0, 12).map((row, index) => {
         if (!row || typeof row !== 'object') throw invalid('Cảnh AI trả về chưa hợp lệ.');
         const item = row as Record<string, unknown>;
         const kind = typeof item.kind === 'string' && ['story', 'intro', 'circuit', 'code', 'experiment', 'recap'].includes(item.kind) ? item.kind : 'story';

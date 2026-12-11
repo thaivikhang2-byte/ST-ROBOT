@@ -470,6 +470,8 @@ export class VideoStudioPage {
                 if (generated.origin !== 'ai' || (!generated.custom && (generated.topicId !== resolved.topicId || generated.focus !== resolved.focus)))
                     throw Object.assign(new Error('Máy chủ chưa trả kịch bản đúng yêu cầu. Hãy thử lại.'), { code: 'VIDEO_PLAN_REQUEST_MISMATCH' });
                 this.setPlan(generated);
+                this.prefetchSceneVoice(0);
+                this.prefetchSceneVoice(1);
                 this.message(`Video đã sẵn sàng: ${this.plan.title}. Bấm ▶ Phát để xem có giọng đọc hoặc bấm Tải video MP4.`);
             } else {
                 const catalogPlan = createCatalogPlan(input);
